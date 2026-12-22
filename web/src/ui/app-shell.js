@@ -13,6 +13,7 @@
  */
 import '../styles/shell.css';
 import { APP_BUILD_ID } from '../core/config.js';
+import { TransferError } from '../core/errors.js';
 import { loadContent } from '../app/content.js';
 import { EXERCISES, SESSION_SIZE, loadProfileOverview, prepareExercise } from '../app/learning.js';
 import { mountFcExercise } from '../exercises/fc-view.js';
@@ -20,13 +21,28 @@ import { mountMcExercise } from '../exercises/mc-view.js';
 import { openProgressStore } from '../storage/progress-store.js';
 import { DEFAULT_SETTINGS } from '../storage/schema.js';
 import { createSpeaker } from '../speech/speech.js';
+import { applyImport, createExport, parseBundleText, planImport, readImportFile } from '../transfer/transfer.js';
 import { getUnlockStatus } from '../unlock/unlock.js';
 import { PROFILE_COLORS, h } from './dom.js';
 import { renderHomeScreen } from './home-view.js';
 import { renderProfileScreen } from './profile-view.js';
 import { renderSpeechSettings } from './settings-view.js';
+import { renderTransferScreen } from './transfer-view.js';
 
 const MOUNT = Object.freeze({ 'multiple-choice': mountMcExercise, flashcards: mountFcExercise });
+
+/** Lädt Text als Datei herunter (Blob-URL, kein Netzwerkzugriff). */
+export function downloadTextFile(doc, { fileName, text }) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = doc.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.hidden = true;
+  doc.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 
 function isStandalone() {
   return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -46,6 +62,7 @@ const EMPTY_OVERVIEW = Object.freeze({
  * @param {() => number} [deps.rng]
  * @param {() => number} [deps.now]
  * @param {import('../speech/speech.js').Speaker} [deps.speaker]  Sprachausgabe (Tests: Fake); Standard: Browser-`speechSynthesis`
+ * @param {(doc: Document, file: {fileName: string, text: string}) => void} [deps.download]  Datei-Download (Tests/E2E ersetzbar)
  */
 export async function renderAppShell(root, deps = {}) {
   const doc = root.ownerDocument;
@@ -115,6 +132,50 @@ export async function renderAppShell(root, deps = {}) {
       },
       onDelete: async (profileId) => { await store.deleteProfile(profileId); await showProfiles(); },
       onCancel: () => { showHome(); },
+      onOpenTransfer: () => { showTransfer({ from: 'profiles' }); },
+    }));
+  }
+
+  /** Sichern & Wiederherstellen. `prepared` = geprüfte, noch nicht importierte Datei (nur im Speicher). */
+  async function showTransfer({ from }) {
+    const mine = ++token;
+    const profiles = await store.listProfiles();
+    const activeId = await store.getActiveProfileId();
+    const activeProfile = profiles.find((p) => p.profileId === activeId) ?? null;
+    if (mine !== token) return;
+    let prepared = null;
+    show(renderTransferScreen(doc, {
+      activeProfile,
+      profileCount: profiles.length,
+      onBack: () => { (from === 'home' && activeProfile ? showHome() : showProfiles()); },
+      onExport: async ({ all }) => {
+        const result = await createExport(store, all ? { all: true } : { profileId: activeProfile?.profileId }, { now: deps.now });
+        (deps.download ?? downloadTextFile)(doc, { fileName: result.fileName, text: result.text });
+        return { fileName: result.fileName, bytes: result.bytes };
+      },
+      onPrepare: async (file) => {
+        prepared = null;
+        const bundle = await parseBundleText(await readImportFile(file));
+        const plan = await planImport(store, bundle);
+        prepared = bundle;
+        return {
+          exportedAt: bundle.exportedAt,
+          scope: bundle.scope,
+          profiles: plan.map(({ source, conflict }) => ({
+            name: source.displayName,
+            items: source.progress.length,
+            sessions: source.sessions.length,
+            conflict: conflict ? { kind: conflict.kind, existingName: conflict.existing.displayName } : null,
+          })),
+        };
+      },
+      onCancelPrepared: () => { prepared = null; },
+      onImport: async ({ onConflict }) => {
+        if (!prepared) throw new TransferError('fehlgeschlagen', 'Es ist keine geprüfte Datei ausgewählt. Bitte die Datei erneut wählen.');
+        const result = await applyImport(store, prepared, { onConflict });
+        prepared = null;
+        return result;
+      },
     }));
   }
 
@@ -137,6 +198,7 @@ export async function renderAppShell(root, deps = {}) {
       }),
       onStart: (type) => { startExercise(type); },
       onSwitchProfile: () => { showProfiles(); },
+      onOpenTransfer: () => { showTransfer({ from: 'home' }); },
     }));
   }
 
