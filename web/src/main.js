@@ -12,6 +12,13 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === 
     const seed = new URLSearchParams(location.search).get('seed');
     window.__mcDemo = mountMcDemo(root, { seed: seed === null ? undefined : Number(seed) });
   });
+} else if (import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === 'fc') {
+  // Nur Entwicklung: Karteikarten-Demo mit synthetischen Karten (/?demo=fc, optional &seed=1&gap=1&maxRepeats=3).
+  import('./exercises/fc-demo.js').then(({ mountFcDemo }) => {
+    const params = new URLSearchParams(location.search);
+    const num = (key) => (params.get(key) === null ? undefined : Number(params.get(key)));
+    window.__fcDemo = mountFcDemo(root, { seed: num('seed'), gap: num('gap'), maxRepeats: num('maxRepeats') });
+  });
 } else {
   renderAppShell(root).catch((error) => {
     console.error(error);

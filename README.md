@@ -145,6 +145,7 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     │   ├── profiles/        Profile – Krypto-Lebenszyklus (Schnittstelle)
     │   ├── storage/         IndexedDB (db.js, idb.js), Fortschrittsspeicher (progress-store.js, schema.js, srs.js)
     │   ├── exercises/       Multiple Choice: mc-logic.js (Logik), mc-view.js (UI), mc-demo.js (nur Dev)
+    │   │                    Karteikarten:     fc-logic.js (Logik), fc-view.js (UI), fc-demo.js (nur Dev)
     │   ├── crypto/          bewusst leer (eigener Task, siehe README darin)
     │   ├── ui/              App-Shell (Platzhalter für SCR-01/SCR-02), update-banner.js
     │   └── styles/          tokens.css (Design-Tokens 1:1 aus design-konzept §8), app.css
@@ -271,6 +272,69 @@ Desktop; komplette Sitzung per Touch und per Tastatur, Fokus, ARIA, Zielgrößen
 
 **Noch nicht enthalten:** Wiederholungsrunde für Fehler (`SCR-05c`), Anzeige im App-Shell/Lernpfad (wartet auf
 Freischaltung/Inhalte und die Profilauswahl), Lektionsabschluss mit Stempel (`SCR-06`).
+
+## Übungstyp Karteikarten
+
+Code in `web/src/exercises/`, Styles in `web/src/styles/fc.css` (ergänzt `mc.css`: Layout, Kopfzeile, Buttons,
+Dialog und Ergebnis teilen sich die `mc-*`-Klassen). Logik und Oberfläche sind getrennt, genau wie bei Multiple Choice.
+
+| Datei | Aufgabe |
+|---|---|
+| `fc-logic.js` | **Ohne DOM/IndexedDB.** `extractFcCards(lektionen)` (Schema `karteikarten: [{vorderseite, rueckseite}]` → Karten mit itemId `<lektion_id>:fc:<index>`; ungültige Einträge werden mit Ort+Grund gemeldet, nie mit Inhalt), `selectCards` (fällige zuerst, `count`, `lessonIds`; gleiche Regeln wie `selectItems`), `relearnPosition`, `createFcSession` (Sitzung mit Wiederholungsschleife + Auswertung) |
+| `fc-view.js` | `mountFcExercise(root, { createSession, onExit, title })` – zeigt eine Sitzung, enthält keine Wertung |
+| `fc-demo.js` | nur Entwicklung: synthetische Karten (`npm run dev` → `/?demo=fc`, optional `&seed=1&gap=1&maxRepeats=3`); nicht im Produktions-Build |
+
+**Schnittstelle zum Fortschritt** – identisch zu Multiple Choice („Recorder“):
+
+```js
+{ recordResult(itemId, correct),   // Pflicht – correct = gewusst (true) / nicht gewusst (false)
+  finish() }                       // optional – am Sitzungsende/Abbruch genau einmal, NACH den Bewertungen
+```
+
+Anbindung (macht der Folge-Task „Übungen mit Fortschritt je Profil verbinden“):
+
+```js
+const progress = await store.active();                                // Profil-Handle
+const { cards } = extractFcCards(lektionen);                          // Lektionen kommen aus unlock.readContainer()
+const dueItemIds = await progress.listDueItemIds({ itemIds: cards.map((c) => c.itemId) });
+mountFcExercise(root, {
+  createSession: () => createFcSession({ cards, dueItemIds, count: 15, recorder: progress.startSession('flashcards') }),
+  onExit: ({ result, completed }) => { /* zurück zum Lernpfad */ },
+});
+```
+
+**Wiederholungslogik – zwei Ebenen:**
+
+1. *Über Sitzungen hinweg* (Leitner-Boxen 1–5, Fälligkeitsdatum 1/2/4/8/16 Tage): im Fortschrittsspeicher
+   (`storage/srs.js`). Die Sitzung liefert dafür die Auswahl (fällige/nie geübte Karten zuerst) und meldet je Karte
+   **genau eine** Bewertung: die **erste** in dieser Sitzung.
+2. *Innerhalb einer Sitzung*: Eine „nicht gewusste“ Karte kommt nach `gap` (Standard 3) weiteren Karten wieder – am
+   Ende der Sitzung direkt hintereinander –, bis sie gewusst wurde, höchstens `maxRepeats` (Standard 3) Mal. Danach
+   verlässt sie die Sitzung („Noch nicht sicher“ in der Übersicht); im Speicher ist sie ohnehin sofort wieder fällig.
+   Wiederholungen sind Übung und werden **nicht** gemeldet; sonst würde dieselbe Karte im Speicher erst nach Box 1 fallen
+   und sofort wieder steigen und die Quote verfälschen. Die Übersicht zeigt die Quote nach erster Bewertung und
+   „In der Wiederholung gelernt“ getrennt.
+
+Verhalten: Karte (Vorderseite) → umdrehen → *Gewusst* / *Nicht gewusst*. Bewertet werden kann erst, wenn die
+Rückseite gesehen wurde (Logik erzwingt es). Ergebnisübersicht am Ende: gewusst/nicht gewusst/offen, Quote, Liste der
+nicht gewussten Karten mit Rückseite. Fehler des Recorders blockieren die Übung nie (`result.saveErrors`, Hinweis in
+der Übersicht). Abbruch (× oder Esc, mit Rückfrage) beendet die Sitzung normal; bereits gemeldete Bewertungen bleiben.
+
+**Bedienung/Barrierefreiheit:** Touch/Maus: Karte antippen (oder *Umdrehen*), dann *Gewusst*/*Nicht gewusst*.
+Tastatur: `Leertaste`/`Enter` dreht um (Fokus bleibt auf der Karte, eine `role="status"`-Region sagt die Seite an),
+danach `1` oder `←` = nicht gewusst, `2` oder `→` = gewusst, `Esc` fragt nach dem Beenden. Die Karte ist ein echter
+`<button>` mit Namen „Vorderseite/Rückseite: Text“; neue Karte → Fokus auf die Karte, Ergebnis → Überschrift. Status
+nie nur per Farbe (✓/✗ + Text, „↻ Wiederholung“). Fortschritt als `role="progressbar"`. Touch-Ziele ≥ 44 px (Bewertung
+56 px), Aktionsleiste unten im Daumenbereich mit Safe-Area, `prefers-reduced-motion` wird beachtet, Inhalte nur per
+`textContent`.
+
+Prüfen: `npm test` (`tests/fc-logic.test.js`, inkl. Integration gegen den echten Fortschrittsspeicher mit
+`fake-indexeddb`) und `npm run check:fc` (headless Chrome, mobil emuliert 390×844 + Touch, 360×640 und Desktop;
+komplette Sitzung per Touch und per Tastatur, Wiederholungsgrenze, Fokus, ARIA, Zielgrößen, Überlauf, Abbruch-Dialog;
+`--shots <Ordner>` legt Screenshots ab).
+
+**Noch nicht enthalten:** Anzeige im App-Shell/Lernpfad (wartet auf Freischaltung/Inhalte und die Profilauswahl),
+Rückwärts-Richtung (Rückseite → Vorderseite abfragen), Lektionsabschluss mit Stempel (`SCR-06`).
 
 ## Entwicklungsablauf
 
