@@ -40,8 +40,72 @@ S4VJ_BASE=/spanish4vj/ S4VJ_BUILD_ID=$(git rev-parse --short HEAD) npm run build
   (`Page.getInstallabilityErrors`). Liegt kein Manifest vor oder gibt es kritische Fehler, endet
   das Skript mit Exit-Code 1.
 - **Lighthouse:** Seit Lighthouse 12 gibt es keine eigene „PWA“-Kategorie mehr. Die Manifest- und
-  Installierbarkeitsprüfung findet man in DevTools › *Application*. Offline-Fähigkeit erfordert
-  den Service Worker aus Task t_97f15c34.
+  Installierbarkeitsprüfung findet man in DevTools › *Application*. Mit Lighthouse 11 lässt sich
+  die PWA-Kategorie noch ausführen (siehe „Offline-Betrieb testen“).
+
+## Offline-Betrieb (Service Worker)
+
+Nach dem ersten Besuch funktioniert die App vollständig offline.
+
+- **Erzeugung:** Beim `vite build` schreibt das Plugin `web/build/vite-plugin-sw.js` die Datei
+  `dist/sw.js`. Sie besteht aus der Konfiguration (Version + Precache-Liste aus der tatsächlichen
+  Build-Ausgabe) und `src/sw/service-worker.js`. Im Dev-Server ist kein Service Worker aktiv.
+- **Precache (App-Shell):** `index.html`, gehashte JS/CSS aus `assets/`, `manifest.webmanifest`
+  und alle Icons. Ausgenommen sind `data/**`, `*.map`, `sw.js` und Dotfiles.
+- **Versionierung:** Der Cache heißt `s4vj-shell-<S4VJ_BUILD_ID>-<Inhalts-Hash>`. Bei `activate`
+  werden alle älteren `s4vj-shell-*`-Caches gelöscht.
+- **Strategie:** Vorgecachte Dateien kommen cache-first. Navigationen im Scope (auch Deep-Links
+  und `?source=…`) bekommen die gecachte `index.html` als App-Shell.
+  **`data/` (verschlüsselte Pakete, `manifest.json`) wird nie abgefangen und nie gecacht.** Auch
+  sonst wird zur Laufzeit nichts in den Cache geschrieben, Klartext kann also nicht in der Cache
+  Storage landen. Die entschlüsselten Inhalte verwaltet die App selbst (IndexedDB, verschlüsselt).
+- **Pfade/GitHub Pages:** Registriert wird über `import.meta.env.BASE_URL`, also
+  `<S4VJ_BASE>sw.js` mit Scope `<S4VJ_BASE>`. Im SW werden alle URLs relativ zu
+  `registration.scope` aufgelöst. Das funktioniert unter `/` und unter jedem Unterpfad.
+- **Update-Hinweis:** Eine neue Version installiert sich im Hintergrund und wartet. Die App zeigt
+  dann das Banner „Neue Version der App verfügbar“. *Jetzt aktualisieren* → `SKIP_WAITING` →
+  Neuladen mit der neuen Version. *Später* → die alte Version bleibt aktiv, bis alle App-Fenster
+  geschlossen sind. Nach Updates wird beim Laden und beim Zurückkehren in die App gesucht
+  (`visibilitychange`); `sw.js` wird dabei nie aus dem HTTP-Cache geholt (`updateViaCache: 'none'`).
+
+### Offline-Betrieb testen
+
+**Manuell (Chrome DevTools):**
+
+1. `cd web && S4VJ_BASE=/spanish4vj/ npm run build && npx vite preview --base /spanish4vj/`
+2. `http://localhost:4173/spanish4vj/` öffnen. Unter DevTools › *Application* › *Service workers*
+   steht `sw.js` als „activated and is running“, unter *Cache storage* genau ein
+   `s4vj-shell-…` (ohne `data/`).
+3. Unter *Network* die Drosselung auf **Offline** stellen (oder den Preview-Server beenden) und neu
+   laden. Die App erscheint. Auch ein Deep-Link wie `…/spanish4vj/irgendwas` lädt die App-Shell.
+4. Update testen: Mit anderer `S4VJ_BUILD_ID` neu bauen, Preview neu starten, Tab wieder in den
+   Vordergrund holen oder neu laden. Das Banner erscheint, *Jetzt aktualisieren* lädt die neue
+   Version, und unter *Cache storage* ist nur noch der neue Cache vorhanden.
+
+**Automatisch (headless Chrome, 17 Prüfungen inkl. Update-Flow):**
+
+```bash
+cd web
+S4VJ_BASE=/spanish4vj/ S4VJ_BUILD_ID=v1 npx vite build --outDir dist-e2e-v1
+S4VJ_BASE=/spanish4vj/ S4VJ_BUILD_ID=v2 npx vite build --outDir dist-e2e-v2
+npm run check:offline -- --dist dist-e2e-v1 --dist2 dist-e2e-v2 --base /spanish4vj/
+```
+
+Das Skript startet einen eigenen Server und besucht die Seite einmal. Danach **stoppt es den
+Server** und schaltet zusätzlich die DevTools-Offline-Emulation ein. Geprüft werden dann Reload,
+Deep-Link, CSS, Scope, Cache-Inhalt, `data/` als network-only, Installierbarkeit und
+Banner → neue Version → alter Cache gelöscht.
+
+**Lighthouse (PWA-Kategorie, nur bis v11):**
+
+```bash
+npx vite preview --base /spanish4vj/ --port 4199 &
+npx lighthouse@11 http://localhost:4199/spanish4vj/ --only-categories=pwa --chrome-flags="--headless=new" --view
+```
+
+Ergebnis beim Build dieses Tasks: PWA-Score 1.0 (*installable-manifest*, *maskable-icon*,
+*splash-screen*, *themed-omnibox*, *viewport*, *content-width* bestanden). Lighthouse 11 enthält
+keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:offline`.
 
 ## Verzeichnisstruktur
 
@@ -62,21 +126,24 @@ S4VJ_BASE=/spanish4vj/ S4VJ_BUILD_ID=$(git rev-parse --short HEAD) npm run build
 └── web/                     die PWA (Vite, Vanilla JS, ES-Module)
     ├── index.html           App-Einstieg; bindet Manifest, theme-color, Icons ein
     ├── vite.config.js       base über S4VJ_BASE, appBuildId über S4VJ_BUILD_ID, keine Sourcemaps
+    ├── build/               vite-plugin-sw.js + sw-precache.js: erzeugen dist/sw.js beim Build
     ├── package.json
     ├── public/              wird unverändert ausgeliefert
     │   ├── manifest.webmanifest   Web-App-Manifest (relative URLs → unabhängig vom Unterpfad)
     │   ├── icons/           favicon.svg, 192/512 any + maskable, apple-touch-icon 180 (PLATZHALTER)
     │   └── data/            NUR *.s4vj + manifest.json (verschlüsselte Pakete, Konzept §4.1)
     ├── scripts/
-    │   └── check-pwa.mjs    Manifest-/Installierbarkeits-Check per headless Chrome
+    │   ├── check-pwa.mjs    Manifest-/Installierbarkeits-Check per headless Chrome
+    │   └── check-offline.mjs  Offline-/Update-E2E per headless Chrome
     ├── src/
-    │   ├── main.js          Einstieg, rendert die App-Shell
+    │   ├── main.js          Einstieg, rendert die App-Shell, registriert den Service Worker
+    │   ├── sw/              service-worker.js (SW-Quelltext), register.js (Registrierung/Update)
     │   ├── core/            config.js (Build-ID, Schema-Bereich, D-06-Schalter), errors.js
     │   ├── unlock/          Freischaltung des Inhaltspakets – Schnittstelle
     │   ├── profiles/        Profile/Lernstände – Schnittstelle
     │   ├── storage/         IndexedDB-Namen/-Stores (Konzept §3.2) – Schnittstelle
     │   ├── crypto/          bewusst leer (eigener Task, siehe README darin)
-    │   ├── ui/              App-Shell (Platzhalter für SCR-01/SCR-02)
+    │   ├── ui/              App-Shell (Platzhalter für SCR-01/SCR-02), update-banner.js
     │   └── styles/          tokens.css (Design-Tokens 1:1 aus design-konzept §8), app.css
     └── tests/               node:test – Manifest/Icons/HTML, Modul-Schnittstellen, Klartext-Guard
         └── helpers/         s4vj-dummy.js: erzeugt synthetische S4VJ-Container für Tests
@@ -108,7 +175,7 @@ Regeln, die schon jetzt gelten:
 3. **Niemals Klartext-Inhalte ins Repo legen.** Rohdaten bleiben außerhalb (bzw. im
    gitignorierten `inhalte_roh/` / `content-src/`). Nach `web/public/data/` kommen nur
    verschlüsselte `*.s4vj`. Hooks und CI prüfen das, siehe „Schutz vor Klartext-Rohdaten“.
-4. Service Worker / Offline: Task t_97f15c34. Deployment: siehe unten.
+4. Service Worker / Offline: siehe „Offline-Betrieb (Service Worker)“. Deployment: siehe unten.
 
 ## Schutz vor Klartext-Rohdaten
 

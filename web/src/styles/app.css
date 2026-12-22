@@ -42,3 +42,18 @@ button {
 }
 button:hover { background: var(--color-terracotta-hover); }
 button[disabled] { background: var(--color-bg-subtle); color: var(--color-text-muted); cursor: not-allowed; }
+.banner--update {
+  max-width: 680px;
+  margin: 0 auto 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.banner--update span { flex: 1 1 12rem; }
+.button--quiet {
+  background: transparent;
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+.button--quiet:hover { background: var(--color-bg-subtle); }
