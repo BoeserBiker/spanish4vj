@@ -1,0 +1,44 @@
+@import './tokens.css';
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  padding: calc(var(--safe-top) + 16px) 16px calc(var(--safe-bottom) + 16px);
+}
+.shell { max-width: 680px; margin: 0 auto; }
+.shell h1 { font-family: var(--font-display); font-size: 1.75rem; margin: 0 0 .25rem; }
+.shell .sub { color: var(--color-text-secondary); margin: 0 0 1.5rem; }
+.card {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 18px;
+  margin-bottom: 12px;
+}
+.card h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+.status { font-family: var(--font-mono); font-size: .85rem; color: var(--color-text-muted); }
+.banner {
+  background: var(--color-safran-soft);
+  color: var(--color-text-primary);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+button {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  font: inherit;
+  border: 0;
+  border-radius: var(--radius-md);
+  padding: 0 18px;
+  background: var(--color-terracotta);
+  color: var(--color-text-inverse);
+  cursor: pointer;
+}
+button:hover { background: var(--color-terracotta-hover); }
+button[disabled] { background: var(--color-bg-subtle); color: var(--color-text-muted); cursor: not-allowed; }

@@ -1,0 +1,33 @@
+# Betriebssystem / Editor
+.DS_Store
+.obsidian/
+.vscode/
+.idea/
+
+# Abhängigkeiten / Build
+node_modules/
+web/dist/
+*.local
+*.log
+
+# Klartext-Rohdaten und Vorlagen – dürfen NIEMALS committet werden
+/inhalte_roh/
+/content-src/
+/_vorlage/
+/daten/
+/export/
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*passphrase*
+*secret*
+
+# Sicherheitsnetz Datenpfad: nur verschlüsselte Container + Manifest erlaubt
+web/public/data/*
+!web/public/data/.gitkeep
+!web/public/data/*.s4vj
+!web/public/data/manifest.json
