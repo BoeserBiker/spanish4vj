@@ -9,11 +9,13 @@
     "preview": "vite preview",
     "test": "node --test tests/",
     "check:offline": "node scripts/check-offline.mjs",
+    "check:storage": "node scripts/check-storage.mjs",
     "guard": "node ../scripts/plaintext-guard.mjs --tracked",
     "guard:history": "node ../scripts/plaintext-guard.mjs --commits HEAD",
     "prepare": "git -C .. config core.hooksPath .githooks || echo 'Hinweis: Git-Hooks nicht aktiviert (kein Git-Repo?)'"
   },
   "devDependencies": {
+    "fake-indexeddb": "^6.2.9",
     "vite": "^7.0.0"
   }
 }

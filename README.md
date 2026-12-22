@@ -134,14 +134,15 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     │   └── data/            NUR *.s4vj + manifest.json (verschlüsselte Pakete, Konzept §4.1)
     ├── scripts/
     │   ├── check-pwa.mjs    Manifest-/Installierbarkeits-Check per headless Chrome
-    │   └── check-offline.mjs  Offline-/Update-E2E per headless Chrome
+    │   ├── check-offline.mjs  Offline-/Update-E2E per headless Chrome
+    │   └── check-storage.mjs  Fortschrittsspeicher-E2E (echte IndexedDB + Reload) per headless Chrome
     ├── src/
     │   ├── main.js          Einstieg, rendert die App-Shell, registriert den Service Worker
     │   ├── sw/              service-worker.js (SW-Quelltext), register.js (Registrierung/Update)
     │   ├── core/            config.js (Build-ID, Schema-Bereich, D-06-Schalter), errors.js
     │   ├── unlock/          Freischaltung des Inhaltspakets – Schnittstelle
-    │   ├── profiles/        Profile/Lernstände – Schnittstelle
-    │   ├── storage/         IndexedDB-Namen/-Stores (Konzept §3.2) – Schnittstelle
+    │   ├── profiles/        Profile – Krypto-Lebenszyklus (Schnittstelle)
+    │   ├── storage/         IndexedDB (db.js, idb.js), Fortschrittsspeicher (progress-store.js, schema.js, srs.js)
     │   ├── crypto/          bewusst leer (eigener Task, siehe README darin)
     │   ├── ui/              App-Shell (Platzhalter für SCR-01/SCR-02), update-banner.js
     │   └── styles/          tokens.css (Design-Tokens 1:1 aus design-konzept §8), app.css
@@ -152,13 +153,14 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
 Die Ordnerkonvention `web/…` folgt der Vorlage Balkan-Ride-2027 und den Pfaden im
 Krypto-Konzept (`web/public/data/`, `web/tests/fixtures/`, `web/dist/`).
 
-## Modul-Schnittstellen (noch ohne Implementierung)
+## Modul-Schnittstellen
 
 | Modul | Funktionen | Konzept-Bezug |
 |---|---|---|
-| `unlock/unlock.js` | `getUnlockStatus()`, `checkForUpdate()`, `downloadPackage()`, `unlockPackage(passphrase)`, `readContainer(id)`; `PACKAGE_STATES` | §4 Versions-/Hash-Erkennung, Paket-Lebenszyklus |
-| `profiles/profiles.js` | `listProfiles()`, `createProfile()`, `unlockProfile()`, `lockProfile()`, `changePassphrase()`, `deleteProfile()`, `profileDbName()` | §3.2, §3.4 Profil-Lebenszyklus |
-| `storage/db.js` | `openCoreDb()`, `openProfileDb()`; Konstanten für DB-/Store-Namen | §3.2 IndexedDB-Schema |
+| `unlock/unlock.js` | `getUnlockStatus()`, `checkForUpdate()`, `downloadPackage()`, `unlockPackage(passphrase)`, `readContainer(id)`; `PACKAGE_STATES` (noch Platzhalter) | §4 Versions-/Hash-Erkennung, Paket-Lebenszyklus |
+| `profiles/profiles.js` | Krypto-Lebenszyklus `unlockProfile()`, `lockProfile()`, `changePassphrase()` … (noch Platzhalter, wartet auf D-02/03/04); `profileDbName()` | §3.4 Profil-Lebenszyklus |
+| `storage/db.js` | `openCoreDb()`, `openProfileDb()` (**implementiert**); Konstanten für DB-/Store-Namen | §3.2 IndexedDB-Schema |
+| `storage/progress-store.js` | **implementiert**, siehe „Fortschrittsspeicher je Profil“ | §3.2, §3.3, §3.5 |
 | `crypto/` | – (folgt) | §2, §4.1 Header-Layout |
 
 Regeln, die schon jetzt gelten:
@@ -166,6 +168,55 @@ Regeln, die schon jetzt gelten:
 - Schlüssel und Passphrasen werden nie gespeichert oder geloggt; Schlüssel liegen nur im RAM.
 - In IndexedDB werden nur `ArrayBuffer` abgelegt, keine `Blob`/`File`.
 - Kryptografie läuft nur im Window oder in einem Dedicated Worker.
+
+## Fortschrittsspeicher je Profil
+
+`web/src/storage/progress-store.js` (+ `schema.js`, `srs.js`, `idb.js`). Speicher: **IndexedDB**,
+passend zum Konzept (eine Datenbank je Profil, Konzept E5).
+
+| Datenbank / Store | Inhalt |
+|---|---|
+| `s4vj-core` · `profiles` | Registry: `profileId` (UUID), `displayName`, `color?`, `monogram?`, `createdAt`, `lastUsedAt`, `sortOrder`, `schemaVersion` – **kein** Lernstand |
+| `s4vj-core` · `meta` | `schema` (`schemaVersion`), `activeProfileId` |
+| `s4vj-p-<profileId>` · `progress` | je Karte/Frage: `itemId`, `correctCount`, `wrongCount`, `streak`, `box` (1–5), `lastPracticedAt`, `dueAt`, `history` (≤ 10), `createdAt`, `updatedAt`, `schemaVersion` |
+| `s4vj-p-<profileId>` · `journal` | Sitzungen: `type: 'session'`, `eid` (UUID), `exerciseType`, `startedAt`, `endedAt`, `answered`, `correct`, `wrong`, `itemIds`, `schemaVersion` |
+| `s4vj-p-<profileId>` · `meta` | `schema`: `schemaVersion`, `profileId` (Schutz gegen vertauschte DBs), `createdAt`, ggf. `migratedFrom/At` |
+
+Zeitstempel sind Millisekunden (Number). Wiederholungslogik (`srs.js`): Leitner mit 5 Boxen;
+richtig → Box + 1, fällig nach 1/2/4/8/16 Tagen; falsch → Box 1, sofort fällig (Standard bis D-12).
+
+```js
+import { openProgressStore } from './storage/progress-store.js';
+const store = await openProgressStore();
+const a = await store.createProfile({ displayName: 'Profil A', color: 'terracotta' }); // erstes Profil wird aktiv
+await store.switchProfile(a.profileId);           // aktives Profil (überlebt Reload)
+const p = await store.active();                   // oder store.progress(profileId)
+await p.recordAnswer(itemId, true);               // = recordResult(itemId, correct)
+const s = p.startSession('multiple-choice');      // Sitzungsstatistik
+await s.recordResult(itemId, false); await s.finish();
+await p.getProgress(itemId); await p.listProgress(); await p.listDueItemIds({ itemIds });
+await p.getSummary();                             // Quote, fällige, Boxen, Sitzungen
+await store.deleteProfile(a.profileId);           // löscht DB + Registry-Eintrag
+```
+
+Weitere Funktionen: `listProfiles`, `getProfile`, `renameProfile`, `getActiveProfile(Id)`,
+`putProgress` (validierter Volldatensatz, z. B. für Import), `resetProgress`, `listSessions`, `close`.
+
+- **Trennung:** Ein Handle `store.progress(id)` greift nur auf `s4vj-p-<id>` zu. Schreibvorgänge je
+  Profil laufen über eine Warteschlange (keine verlorenen Updates bei schnellen Antworten).
+- **`schemaVersion`:** an jedem Datensatz und in jeder DB-Meta. Ältere Daten werden beim ersten
+  Öffnen des Profils in **einer** Transaktion über `MIGRATIONS` in `schema.js` angehoben; neuere
+  Daten (von einer neueren App) werden nicht angefasst (`SchemaVersionError`).
+- **Verschlüsselung:** noch **nicht** umgesetzt (D-02/03/04, `crypto/` leer). Der Lernstand liegt
+  derzeit im Klartext in der lokalen IndexedDB des Geräts (nie im Repo). Vorbereitet ist der
+  `codec`-Hook (`key`/`encode`/`decode`), der außerhalb der Transaktionen läuft und später AES-GCM
+  und HMAC-`recKey` übernimmt.
+- **Item-IDs:** Die Lektionsdateien haben noch keine stabilen IDs je Karte/Frage.
+  `provisionalItemId('A1-L01', 'mc', 3)` → `A1-L01:mc:3` ist positionsbasiert und verliert den
+  Fortschritt, wenn Einträge umsortiert werden (siehe Offene Fragen).
+
+Prüfen: `npm test` (Unit-Tests mit `fake-indexeddb`) und `npm run check:storage`
+(echter headless Chrome: zwei Profile, echter Seiten-Reload, Löschen).
 
 ## Entwicklungsablauf
 
@@ -336,3 +387,10 @@ Nach dem Build wird geprüft, dass `dist/index.html` und `dist/manifest.webmanif
 10. **D-13 Erwartungsdateien:** In `web/tests/fixtures/` sind zurzeit nur `*.s4vj`,
     `manifest.json` und `.gitkeep` erlaubt. Für „erwartetes JSON“ zu Export-Fixtures wäre eine
     dokumentierte Ausnahme nötig.
+11. **Stabile Item-IDs im Inhalt:** Karten/Fragen in den Lektionsdateien haben keine eigene ID.
+    Der Fortschritt hängt deshalb vorläufig an `lektion_id:art:index`. Vorschlag: ein Feld `id`
+    je Eintrag im Lektionsschema (Konzept §3.3 „stabile Inhalts-ID“).
+12. **Verschlüsselung des Lernstands:** Der Fortschrittsspeicher schreibt bis zur Krypto-Schicht
+    (D-02/D-03/D-04, Profil-Passphrase D-07) im Klartext in die lokale IndexedDB.
+13. **SRS (D-12):** Standard ist Leitner (5 Boxen, 1/2/4/8/16 Tage). Andere Intervalle oder
+    SM-2/FSRS sind nur `srs.js` + eine Migration.

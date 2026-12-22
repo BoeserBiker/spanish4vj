@@ -9,3 +9,36 @@ export class NotImplementedError extends Error {
     this.name = 'NotImplementedError';
   }
 }
+
+/** Profil existiert nicht (mehr), z. B. nach dem Löschen. */
+export class ProfileNotFoundError extends Error {
+  /** @param {string} profileId */
+  constructor(profileId) {
+    super(`Profil nicht gefunden: ${profileId}`);
+    this.name = 'ProfileNotFoundError';
+    this.profileId = profileId;
+  }
+}
+
+/** Eingabe für den Speicher ist ungültig (Name, Item-ID, Datensatz). */
+export class StorageValidationError extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = 'StorageValidationError';
+  }
+}
+
+/**
+ * Gespeicherte Daten stammen von einer NEUEREN App-Version (schemaVersion > App).
+ * Es wird dann nichts geschrieben (Konzept §3.5, Regel 4: Vorwärtskompatibilität).
+ */
+export class SchemaVersionError extends Error {
+  /** @param {number} found @param {number} supported */
+  constructor(found, supported) {
+    super(`Gespeicherter Lernstand hat schemaVersion ${found}, diese App unterstützt höchstens ${supported}. Bitte App aktualisieren.`);
+    this.name = 'SchemaVersionError';
+    this.found = found;
+    this.supported = supported;
+  }
+}

@@ -30,14 +30,13 @@ import { NotImplementedError } from '../core/errors.js';
  * @property {() => Promise<void>} lock
  */
 
-/**
- * Name der Profil-Datenbank (Konzept §3.2).
- * @param {string} profileId
- */
-export function profileDbName(profileId) {
-  if (typeof profileId !== 'string' || !profileId) throw new TypeError('profileId fehlt');
-  return `s4vj-p-${profileId}`;
-}
+/** Name der Profil-Datenbank (Konzept §3.2) – eine Quelle: storage/db.js. */
+export { profileDbName } from '../storage/db.js';
+
+// Hinweis: Die unverschlüsselte Persistenz (Profile anlegen/wechseln/löschen,
+// Fortschritt lesen/schreiben) liegt in ../storage/progress-store.js.
+// Die Funktionen unten sind die spätere KRYPTO-Schicht (Profil-Passphrase, PDK-Wrap)
+// und bleiben Platzhalter, bis D-02/D-03/D-04 entschieden sind.
 
 /** @returns {Promise<ProfileSummary[]>} */
 export async function listProfiles() {
