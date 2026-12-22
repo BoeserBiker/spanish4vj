@@ -32,6 +32,8 @@ import { MAX_BOX, applyAnswer, isDue } from './srs.js';
 const META_SCHEMA_KEY = 'schema';
 const META_ACTIVE_KEY = 'activeProfileId';
 const EXERCISE_TYPE_RE = /^[a-z][a-z0-9-]{0,39}$/;
+/** Form einer von `crypto.randomUUID()` erzeugten Profil-ID (schützt u. a. den Datenbanknamen `s4vj-p-<id>`). */
+export const PROFILE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * Klartext-Codec (Standard bis zur Krypto-Schicht). Alle Methoden dürfen auch Promises liefern.
@@ -108,7 +110,8 @@ export async function openProgressStore(options = {}) {
   /**
    * Legt ein Profil an (eigene Datenbank + Registry-Eintrag). Ist noch kein Profil aktiv,
    * wird das neue Profil aktiv.
-   * @param {{displayName: string, color?: string, monogram?: string}} input
+   * @param {{displayName: string, color?: string, monogram?: string, profileId?: string, createdAt?: number}} input
+   *   `profileId`/`createdAt` nur für den Import (Wiederherstellung auf einem anderen Gerät); sonst erzeugt der Speicher beides.
    */
   async function createProfile(input) {
     ensureOpen();
@@ -117,7 +120,13 @@ export async function openProgressStore(options = {}) {
     if (existing.some((p) => p.displayName.toLocaleLowerCase('de') === displayName.toLocaleLowerCase('de'))) {
       throw new StorageValidationError(`Ein Profil „${displayName}“ gibt es schon.`);
     }
-    const profileId = newId();
+    if (input.profileId !== undefined && (typeof input.profileId !== 'string' || !PROFILE_ID_RE.test(input.profileId))) {
+      throw new StorageValidationError('Ungültige Profil-ID.');
+    }
+    if (input.createdAt !== undefined && !(Number.isFinite(input.createdAt) && input.createdAt >= 0)) {
+      throw new StorageValidationError('Ungültiger Zeitstempel createdAt.');
+    }
+    const profileId = input.profileId ?? newId();
     if (typeof profileId !== 'string' || !profileId || existing.some((p) => p.profileId === profileId)) {
       throw new Error('Profil-ID konnte nicht eindeutig erzeugt werden.');
     }
@@ -129,7 +138,7 @@ export async function openProgressStore(options = {}) {
       displayName,
       ...(typeof input.color === 'string' && input.color ? { color: input.color } : {}),
       ...(typeof input.monogram === 'string' && input.monogram ? { monogram: input.monogram.slice(0, 2) } : {}),
-      createdAt: t,
+      createdAt: input.createdAt ?? t,
       lastUsedAt: null,
       sortOrder: existing.reduce((m, p) => Math.max(m, p.sortOrder), -1) + 1,
     };
@@ -409,6 +418,59 @@ export async function openProgressStore(options = {}) {
       });
     }
 
+    /**
+     * Ersetzt den gesamten Lernstand dieses Profils (Fortschritt + Sitzungen) ALLES-ODER-NICHTS:
+     * Zuerst wird alles geprüft und (ggf. verschlüsselt) vorbereitet, dann in EINER Transaktion
+     * geschrieben. Schlägt irgendetwas fehl, bleibt der bisherige Lernstand unverändert.
+     * Für Import/Wiederherstellung. Einstellungen/Schlüsselbund werden nicht angefasst.
+     * @param {{progress?: import('./schema.js').ProgressRecord[], sessions?: import('./schema.js').SessionRecord[]}} data
+     */
+    async function replaceAll(data = {}) {
+      const progressIn = data.progress ?? [];
+      const sessionsIn = data.sessions ?? [];
+      if (!Array.isArray(progressIn) || !Array.isArray(sessionsIn)) throw new StorageValidationError('Lernstand hat ein ungültiges Format.');
+      return enqueue(profileId, async () => {
+        const db = await profileDb(profileId);
+        const progressRows = [];
+        const keys = new Set();
+        for (const input of progressIn) {
+          const record = validateProgressRecord({ ...input }, MAX_BOX);
+          const key = await codec.key(record.itemId, { profileId });
+          if (keys.has(key)) throw new StorageValidationError('Fortschritt doppelt vorhanden (Feld itemId).');
+          keys.add(key);
+          progressRows.push([key, await codec.encode(record, ctx('progress'))]);
+        }
+        const sessionRows = [];
+        const eids = new Set();
+        for (const input of sessionsIn) {
+          const record = validateSession({ ...input, schemaVersion: targetVersion, type: 'session' });
+          if (eids.has(record.eid)) throw new StorageValidationError('Sitzung doppelt vorhanden (Feld eid).');
+          eids.add(record.eid);
+          sessionRows.push(await codec.encode(record, ctx('journal')));
+        }
+        // Bisherige Sitzungen im journal finden (andere Journal-Einträge bleiben unangetastet).
+        const { keys: journalKeys, values: journalValues } = await readTx(db, 'journal', async (tx) => {
+          const journalStore = tx.objectStore('journal');
+          const [k, v] = await Promise.all([requestToPromise(journalStore.getAllKeys()), requestToPromise(journalStore.getAll())]);
+          return { keys: k, values: v };
+        });
+        const oldSessionKeys = [];
+        for (let i = 0; i < journalValues.length; i += 1) {
+          const decoded = await codec.decode(journalValues[i], ctx('journal'));
+          if (decoded?.type === 'session') oldSessionKeys.push(journalKeys[i]);
+        }
+        await writeTx(db, ['progress', 'journal'], (tx) => {
+          const progressStore = tx.objectStore('progress');
+          progressStore.clear();
+          for (const [key, value] of progressRows) progressStore.put(value, key);
+          const journal = tx.objectStore('journal');
+          for (const key of oldSessionKeys) journal.delete(key);
+          for (const value of sessionRows) journal.add(value);
+        });
+        return { progress: progressRows.length, sessions: sessionRows.length };
+      });
+    }
+
     /** @param {{limit?: number}} [opts] neueste zuerst */
     async function listSessions(opts = {}) {
       const db = await profileDb(profileId);
@@ -481,7 +543,7 @@ export async function openProgressStore(options = {}) {
     return Object.freeze({
       profileId,
       getProgress, listProgress, putProgress, recordAnswer, resetProgress, listDueItemIds,
-      startSession, saveSession, listSessions, getSummary,
+      startSession, saveSession, listSessions, replaceAll, getSummary,
     });
   }
 
@@ -527,7 +589,7 @@ async function initCoreMeta(core, targetVersion, t) {
 
 const isCount = (v) => Number.isInteger(v) && v >= 0;
 
-function validateSession(s) {
+export function validateSession(s) {
   const fail = (f) => { throw new StorageValidationError(`Ungültige Sitzung: Feld ${f}.`); };
   if (typeof s.eid !== 'string' || !s.eid) fail('eid');
   if (typeof s.exerciseType !== 'string' || !EXERCISE_TYPE_RE.test(s.exerciseType)) fail('exerciseType');

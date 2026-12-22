@@ -138,6 +138,7 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     │   ├── check-mc.mjs     Multiple-Choice-E2E (mobil/Touch/Tastatur) per headless Chrome
     │   ├── check-fc.mjs     Karteikarten-E2E per headless Chrome
     │   ├── check-app.mjs    App-E2E: Profile, Übungen, Lernstand je Profil (echte IndexedDB + Reload)
+    │   ├── check-transfer.mjs  Export/Import-E2E: Download, Upload, Roundtrip, Konflikte, ungültige Dateien
     │   └── check-storage.mjs  Fortschrittsspeicher-E2E (echte IndexedDB + Reload) per headless Chrome
     ├── src/
     │   ├── main.js          Einstieg: startet die App-Shell (Dev-Zweige für Demos)
@@ -148,6 +149,7 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     │   ├── unlock/          Freischaltung des Inhaltspakets – Schnittstelle
     │   ├── profiles/        Profile – Krypto-Lebenszyklus (Schnittstelle)
     │   ├── storage/         IndexedDB (db.js, idb.js), Fortschrittsspeicher (progress-store.js, schema.js, srs.js)
+    │   ├── transfer/        Export/Import: format.js (Format + Prüfung, ohne DOM), transfer.js (Export, Import, Konflikte)
     │   ├── exercises/       Multiple Choice: mc-logic.js (Logik), mc-view.js (UI), mc-demo.js (nur Dev)
     │   │                    Karteikarten:     fc-logic.js (Logik), fc-view.js (UI), fc-demo.js (nur Dev)
     │   ├── crypto/          bewusst leer (eigener Task, siehe README darin)
@@ -385,6 +387,75 @@ durchläuft: erstes Profil anlegen → Multiple Choice → Karteikarten → Lern
 Karteikarten im zweiten Profil → Wechsel hin und zurück (jeweils eigener Lernstand) → Reload → Auswahl bevorzugt
 Fälliges → Abbruch speichert → Profil löschen (aktiv / nicht aktiv) → gesperrter Zustand. Ob Ergebnisse im richtigen
 Profil landen, wird direkt in den IndexedDB-Datenbanken der Profile geprüft, nicht nur über die Anzeige.
+
+## Sichern & Wiederherstellen (Export/Import des Lernstands)
+
+Der Lernstand lässt sich als JSON-Datei sichern und auf einem anderen Gerät (oder nach einem Datenverlust)
+wiederherstellen. Erreichbar über *Startseite → Sichern & Wiederherstellen* und – für ein neues Gerät ohne Profil –
+über die Profilauswahl (*Lernstand aus Datei wiederherstellen*).
+
+| Datei | Aufgabe |
+|---|---|
+| `src/transfer/format.js` | **Ohne DOM/Speicher.** Dateiformat, Limits, kanonische Prüfsumme, `parseBundleText(text)` – prüft strikt und liefert ein neu aufgebautes, bereinigtes Bundle |
+| `src/transfer/transfer.js` | `createExport(store, {profileId}\|{all:true})`, `planImport`, `applyImport(store, bundle, {onConflict})`, `importFromText`, `readImportFile(file)` |
+| `src/ui/transfer-view.js` | Ansicht (Sichern, Datei wählen, Zusammenfassung, Konfliktwahl, Bestätigung); Verdrahtung in `app-shell.js` |
+| `progress-store.js` | neu: `handle.replaceAll({progress, sessions})` (alles-oder-nichts in **einer** IndexedDB-Transaktion), `createProfile({profileId?, createdAt?})` für die Wiederherstellung |
+
+**Dateiformat** (UTF-8, `spanish4vj-lernstand-<profil|alle-profile>-<JJJJ-MM-TT>.json`):
+
+```jsonc
+{
+  "format": "spanish4vj-lernstand",
+  "schemaVersion": 1,                       // = storage/schema.js; jeder Datensatz trägt sie ebenfalls
+  "exportedAt": "2026-12-22T08:00:00.000Z",
+  "scope": "profile",                       // oder "all"
+  "profiles": [{ "profileId": "<uuid>", "displayName": "Anna", "color": "azulejo", "monogram": "A", "createdAt": 1797…,
+                 "progress": [ /* ProgressRecord je Karte/Frage */ ], "sessions": [ /* SessionRecord */ ] }],
+  "checksum": { "algorithm": "SHA-256", "value": "<64 Hex>" }   // über die kanonische Form (sortierte Schlüssel) ohne checksum
+}
+```
+
+Nicht exportiert werden gerätebezogene Werte (aktives Profil, `lastUsedAt`, `sortOrder`). **Die Datei enthält den
+Lernstand unverschlüsselt** (die Krypto-Schicht fehlt noch, siehe oben); die App weist beim Sichern darauf hin.
+
+**Prüfung beim Import** (alles *bevor* geschrieben wird; Fehler → deutsche Meldung, `TransferError` mit `code`, nichts wird geändert):
+
+| Prüfung | Code |
+|---|---|
+| Größe ≤ 10 MB (bei Dateiauswahl vor dem Lesen, im Text auch in Bytes) | `zu-gross` |
+| leer / kein lesbares JSON / kein Objekt / falsches `format` | `leer`, `kein-json`, `falsches-format` |
+| `schemaVersion` fehlt/ungültig; **neuer** als die App („App aktualisieren“) | `version-ungueltig`, `version-neuer` |
+| Prüfsumme fehlt/ungültig/stimmt nicht (von Hand geändert, unvollständig) | `schema`, `pruefsumme` |
+| strikte Feld-Whitelist (unbekannte Felder werden abgelehnt), Typen, Wertebereiche (Box 1–5, Zähler ≥ 0, Zeiten), `history` ≤ 10, Sitzungen konsistent (`correct + wrong = answered`), keine Duplikate (`itemId`, `eid`, `profileId`, Name), Profil-ID nur UUID, Name 1–40 Zeichen ohne Steuerzeichen, Mengenlimits (10 Profile, 50 000 Einträge, 20 000 Sitzungen) | `schema` |
+
+Ältere Dateiversionen laufen über dieselbe Migrationskette `MIGRATIONS` wie die lokale Datenbank (heute gibt es nur
+Version 1: die Kette ist verdrahtet, aber mangels Schritt noch nicht testbar – beim ersten `SCHEMA_VERSION`-Anstieg gehört ein Importtest mit Altdatei dazu).
+
+**Konfliktstrategie** (nur für Profile, die es schon gibt – gleiche Profil-ID *oder* gleicher Name ohne Groß/Klein; alle
+anderen Profile werden als neue Profile angelegt, mit ihrer Original-ID):
+
+- *Als neues Profil importieren* (Standard, nicht destruktiv): zusätzliches Profil; bei belegtem Namen „Anna (importiert)“,
+  „Anna (importiert 2)“ …; bei belegter ID neue ID.
+- *Vorhandenes Profil überschreiben* (mit zweiter Bestätigung): ersetzt Fortschritt **und** Sitzungen, Name/Farbe/ID des
+  vorhandenen Profils bleiben.
+- *Abbrechen*: nichts wird geändert (`applyImport(..., {onConflict: 'abort'})` ist der Standard).
+
+**Sicherheit/Datenerhalt:** `JSON.parse` ohne `eval`, Inhalte nur per `textContent`, keine URLs/Ressourcen werden geladen
+oder aufgelöst (Download/Upload nur über Blob und `<input type=file>`); gespeichert wird nur neu zusammengesetztes, durch
+dieselbe Validierung wie beim normalen Schreiben gelaufenes Material. Je Profil wird in **einer** Transaktion
+geschrieben; scheitert ein späteres Profil, werden neu angelegte Profile wieder gelöscht und überschriebene aus einer
+vorher gelesenen Kopie wiederhergestellt. **Grenze:** Die Prüfsumme schützt vor Beschädigung und Änderungen von Hand,
+nicht vor gezielter Fälschung (wer sie neu berechnet, kann sie fälschen – es gibt keinen Schlüssel). Gegen unsinnige Daten
+schützt die strenge Validierung; eine Datei aus fremder Quelle kann dennoch einen *gültigen*, aber falschen Lernstand
+enthalten.
+
+Prüfen: `npm test` (`tests/transfer.test.js`: Export-Inhalt, Roundtrip einzeln/alle/leeres Profil/Überschreiben,
+Byte-Gleichheit Export→Import→Export, alle drei Konfliktstrategien, 60+ Ablehnungsfälle – jeweils mit Prüfung, dass der
+bestehende Lernstand unverändert bleibt –, Rollback bei Schreibfehler, Atomarität von `replaceAll`) und
+`npm run check:transfer` (**Ende-zu-Ende**, headless Chrome 390×844: echter Download und Upload, „neues Gerät“,
+Roundtrip mit Vergleich direkt in IndexedDB, Konflikte, kaputte/manipulierte/zu große Dateien; `--shots <Ordner>`).
+
+**Noch nicht getestet:** iOS Safari (Download per `<a download>` und Dateiauswahl in der installierten PWA).
 
 ## Entwicklungsablauf
 

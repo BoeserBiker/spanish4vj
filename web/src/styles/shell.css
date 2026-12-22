@@ -96,3 +96,12 @@
 .msg { padding: 10px 14px; border-radius: var(--radius-md); margin: 12px 0; border: 1.5px solid transparent; }
 .msg--error { background: var(--color-granatapfel-soft); border-color: var(--color-granatapfel); color: var(--color-text-primary); }
 .msg--info { background: var(--color-azulejo-soft); border-color: var(--color-azulejo); }
+
+/* Sichern & Wiederherstellen */
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.profile-transfer { margin: 1rem 0 0; }
+.import-summary { margin: 12px 0; }
+.import-list { margin: 8px 0 12px; padding-left: 1.25rem; overflow-wrap: anywhere; }
+.msg:focus { outline: none; }
+.msg:focus-visible { outline: 3px solid var(--color-azulejo); outline-offset: 2px; }
+input[type='file'].field { padding: 10px 12px; }

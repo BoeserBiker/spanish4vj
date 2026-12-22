@@ -25,6 +25,7 @@ export function statLine(overview) {
  * @param {(input: {displayName: string, color: string}) => Promise<void>} o.onCreate   wirft bei ungültiger Eingabe
  * @param {(profileId: string) => Promise<void>} o.onDelete
  * @param {() => void} o.onCancel
+ * @param {() => void} [o.onOpenTransfer]       „Sichern & Wiederherstellen“ öffnen (auch ohne Profil, z. B. neues Gerät)
  * @returns {HTMLElement}
  */
 export function renderProfileScreen(doc, o) {
@@ -112,6 +113,8 @@ export function renderProfileScreen(doc, o) {
       list,
       message ? h(doc, 'p', { id: 'profile-msg', class: `msg msg--${message.kind}`, role: message.kind === 'error' ? 'alert' : 'status', text: message.text }) : null,
       createForm(),
+      o.onOpenTransfer ? h(doc, 'p', { class: 'profile-transfer' },
+        h(doc, 'button', { type: 'button', class: 'button--quiet', 'data-action': 'open-transfer', onClick: o.onOpenTransfer }, 'Lernstand aus Datei wiederherstellen / sichern')) : null,
     ].filter(Boolean)); // replaceChildren(null) würde den Text „null“ einfügen
     if (hadFocusInForm) main.querySelector('#new-profile-name')?.focus();
   }

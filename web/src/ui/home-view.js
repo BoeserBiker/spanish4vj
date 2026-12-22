@@ -82,6 +82,11 @@ export function renderHomeScreen(doc, o) {
           h(doc, 'span', { id: `hint-${type}`, class: 'exercise-btn__hint', 'data-role': 'hint', text: exerciseHint(info) })));
       }))),
 
+    h(doc, 'section', { class: 'card', 'aria-labelledby': 'h-backup', 'data-section': 'backup' },
+      h(doc, 'h2', { id: 'h-backup', text: 'Sichern & Wiederherstellen' }),
+      h(doc, 'p', { class: 'sub', text: 'Lernstand als Datei sichern oder auf einem anderen Gerät wiederherstellen.' }),
+      h(doc, 'button', { type: 'button', class: 'button--secondary', 'data-action': 'open-transfer', onClick: o.onOpenTransfer }, 'Sichern & Wiederherstellen')),
+
     o.unlock.unlocked ? null : h(doc, 'section', { class: 'card', 'aria-labelledby': 'h-unlock' },
       h(doc, 'h2', { id: 'h-unlock', text: 'Freischaltung' }),
       h(doc, 'p', {}, 'Status: ', h(doc, 'strong', { text: 'nicht freigeschaltet' })),

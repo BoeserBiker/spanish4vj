@@ -42,3 +42,18 @@ export class SchemaVersionError extends Error {
     this.supported = supported;
   }
 }
+
+/**
+ * Export/Import des Lernstands ist fehlgeschlagen oder die Datei wurde abgelehnt.
+ * `message` ist eine verständliche deutsche Meldung für die Anzeige; `code` ist maschinenlesbar.
+ * Codes: zu-gross, leer, kein-json, falsches-format, version-ungueltig, version-neuer, pruefsumme,
+ *        schema, konflikt, mehrdeutig, fehlgeschlagen, nicht-verfuegbar.
+ */
+export class TransferError extends Error {
+  /** @param {string} code @param {string} message */
+  constructor(code, message) {
+    super(message);
+    this.name = 'TransferError';
+    this.code = code;
+  }
+}
