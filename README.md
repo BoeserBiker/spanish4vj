@@ -50,6 +50,8 @@ S4VJ_BASE=/spanish4vj/ S4VJ_BUILD_ID=$(git rev-parse --short HEAD) npm run build
 ├── .gitignore               Rohdaten, Vorlagen, Secrets, Build; Allowlist für web/public/data/
 ├── .gitattributes           *.s4vj als binär
 ├── .editorconfig
+├── .github/workflows/
+│   └── deploy-pages.yml     CI: Tests + Build, Deploy nach GitHub Pages (nur main)
 ├── README.md
 ├── scripts/
 │   └── make-placeholder-icons.py   erzeugt die Platzhalter-PNGs (nur stdlib)
@@ -100,7 +102,55 @@ Regeln, die schon jetzt gelten:
 3. **Niemals Klartext-Inhalte ins Repo legen.** Rohdaten bleiben außerhalb (bzw. im
    gitignorierten `inhalte_roh/` / `content-src/`). Nach `web/public/data/` kommen nur
    verschlüsselte `*.s4vj`. Pre-Commit-/Pre-Push-Hooks und den CI-Check liefert Task t_7926c8ea.
-4. Service Worker / Offline: Task t_97f15c34. Deployment über GitHub Actions: Task t_dad95b53.
+4. Service Worker / Offline: Task t_97f15c34. Deployment: siehe nächster Abschnitt.
+
+## Deployment (GitHub Pages)
+
+Workflow: `.github/workflows/deploy-pages.yml`.
+
+| Auslöser | Was passiert |
+|---|---|
+| Push auf `main`, manuell (`workflow_dispatch`) auf `main` | Tests → Build → Upload `web/dist` als Pages-Artefakt → Deploy |
+| Pull Request auf `main` | nur Tests und Build (kein Upload, kein Deploy) |
+
+**Einmalige Einstellung im Repo (sonst schlägt der Deploy-Job fehl):**
+
+1. *Settings › Pages › Build and deployment › Source* auf **GitHub Actions** stellen
+   (nicht „Deploy from a branch“).
+2. *Settings › Environments › github-pages*: Unter *Deployment branches and tags* nur `main`
+   erlauben (wird beim ersten Lauf automatisch angelegt, Standard ist meist schon richtig).
+3. Optional: *Settings › Secrets and variables › Actions › Variables* → `S4VJ_BASE`.
+   Ohne Variable baut der Workflow mit `/<Repo-Name>/` (Projektseite
+   `https://<user>.github.io/<repo>/`). Bei eigener Domain oder einem Repo `<user>.github.io`
+   `S4VJ_BASE=/` setzen.
+
+**Permissions:** Auf Workflow-Ebene gilt nur `contents: read`. Ausschließlich der Deploy-Job
+bekommt `pages: write` und `id-token: write` (OIDC für `deploy-pages`). Der Checkout speichert
+keine Zugangsdaten (`persist-credentials: false`).
+
+**Concurrency:** `build-<ref>` bricht veraltete Builds desselben Branches/PRs ab. `pages` lässt
+Deployments nacheinander laufen und bricht keines ab.
+
+**Build-Parameter im CI:** `S4VJ_BASE` (siehe oben), `S4VJ_BUILD_ID = github.sha` (→ `appBuildId`).
+Nach dem Build wird geprüft, dass `dist/index.html` und `dist/manifest.webmanifest` existieren und
+**keine** `*.map`-Dateien enthalten sind (Commit-Schutz P8).
+
+**Abweichungen von der Vorlage Balkan-Ride-2027 (`deploy-pages.yml`):**
+
+- Python-Setup und -Tests, Playwright/Chromium und der Visual-Check (inkl. `visual-report`-Artefakt)
+  entfallen, weil es hier keinen Python-Code und keine Visual-Tests gibt.
+- Tests laufen über `npm test` in `web/` (dort `node --test tests/`) statt über einen direkten Glob.
+- Neu: `S4VJ_BASE`/`S4VJ_BUILD_ID` als Job-Umgebung. Balkan-Ride hat den Base-Pfad in
+  `vite.config.js` fest eingetragen; hier wird er aus dem Repo-Namen abgeleitet, weil der
+  Repo-Name noch offen ist.
+- Neu: Prüfschritt für die Build-Ausgabe (Pflichtdateien, keine Sourcemaps).
+- Neu: `persist-credentials: false`, `timeout-minutes` je Job und eine Concurrency-Gruppe für den
+  Build-Job. Balkan-Ride hat nur die `pages`-Gruppe im Deploy-Job.
+- Gleich geblieben: Trigger, `contents: read` global, `pages`/`id-token` nur im Deploy-Job,
+  `upload-pages-artifact@v5` mit `web/dist`, `deploy-pages@v5`, Environment `github-pages`,
+  Node 22 mit npm-Cache.
+- Offen: Der CI-Check gegen Klartext-Rohdaten (Task t_7926c8ea) wird vor „Build PWA“ eingehängt.
+  Die Stelle ist im Workflow markiert.
 
 ## Offene Fragen (nicht geraten, bitte entscheiden)
 
@@ -111,7 +161,8 @@ Regeln, die schon jetzt gelten:
    öffentliches Deploy-Repo? Davon hängt ab, ob `docs/` und `design/` überhaupt ins Repo dürfen
    (D-14).
 3. **Repo-Name / Pages-Unterpfad:** bestimmt `S4VJ_BASE` (Vorschlag `/spanish4vj/`). Das Manifest
-   arbeitet mit relativen URLs und braucht keine Anpassung.
+   arbeitet mit relativen URLs und braucht keine Anpassung. Der CI-Workflow leitet den Pfad
+   automatisch aus dem Repo-Namen ab; nur bei eigener Domain muss etwas eingestellt werden.
 4. **Lesetest-Ergebnisse:** Es liegen keine vor (weder auf dem Board noch in `docs/`). Mögliche
    Auswirkungen auf Schriftgrößen und Typografie sind deshalb noch nicht berücksichtigt.
 5. **Finales App-Icon / Profil-Icons:** Die Icons sind Platzhalter (Terrakotta-Siegel).

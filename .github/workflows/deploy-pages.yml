@@ -1,0 +1,86 @@
+name: Deploy PWA to GitHub Pages
+
+# Vorlage: Balkan-Ride-2027/.github/workflows/deploy-pages.yml
+# Abweichungen sind in der README beschrieben (Abschnitt "Deployment (GitHub Pages)").
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Standard für alle Jobs: nur Lesezugriff. Schreibrechte bekommt ausschließlich der Deploy-Job.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Ein neuer Push auf denselben Branch/PR macht laufende Builds überflüssig.
+    concurrency:
+      group: build-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      # Pages-Unterpfad = Repo-Name (Projektseite). Bei eigener Domain oder <user>.github.io
+      # die Repository-Variable S4VJ_BASE auf "/" setzen.
+      S4VJ_BASE: ${{ vars.S4VJ_BASE || format('/{0}/', github.event.repository.name) }}
+      S4VJ_BUILD_ID: ${{ github.sha }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+        working-directory: web
+      - name: Run automated tests
+        run: npm test
+        working-directory: web
+      # Platzhalter für den Klartext-Check aus Task t_7926c8ea (wird dort ergänzt).
+      - name: Build PWA
+        run: npm run build
+        working-directory: web
+      - name: Check build output
+        working-directory: web
+        run: |
+          test -f dist/index.html
+          test -f dist/manifest.webmanifest
+          # Commit-Schutz P8: keine Sourcemaps ausliefern.
+          if find dist -name '*.map' | grep -q .; then
+            echo "::error::Sourcemaps in web/dist gefunden"
+            find dist -name '*.map'
+            exit 1
+          fi
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # Deployments nie abbrechen, sondern nacheinander ausführen.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
