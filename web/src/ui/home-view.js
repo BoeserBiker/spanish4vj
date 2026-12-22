@@ -3,6 +3,7 @@
  * Übungen. Reine Ansicht (Daten kommen fertig aus app-shell.js / app/learning.js).
  */
 import { EXERCISES, EXERCISE_TYPES, formatAccuracy } from '../app/learning.js';
+import { renderContentSection } from './content-view.js';
 import { avatar, h } from './dom.js';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -26,6 +27,8 @@ export function exerciseHint(info) {
  * @param {string} o.buildId
  * @param {(type: string) => void} o.onStart
  * @param {() => void} o.onSwitchProfile
+ * @param {(options: object) => Promise<void>} [o.onDownload]  Inhalte laden/reparieren (ui/content-view.js)
+ * @param {(passphrase: string) => Promise<void>} [o.onUnlock]  Inhalte freischalten
  * @param {string} [o.notice]                  z. B. Hinweis nach einer Übung
  * @param {boolean} [o.installHint]            „Zum Home-Bildschirm hinzufügen“ anzeigen
  * @param {HTMLElement} [o.settingsSection]    fertiger Einstellungsbereich (ui/settings-view.js)
@@ -39,8 +42,8 @@ export function renderHomeScreen(doc, o) {
 
   const contentHint = {
     ready: null,
-    locked: 'Die Lerninhalte sind noch nicht freigeschaltet. Sobald das Paket freigeschaltet ist, kannst du hier üben.',
-    unavailable: 'Die Lerninhalte sind auf diesem Gerät noch nicht lesbar.',
+    locked: 'Die Lerninhalte sind noch nicht freigeschaltet. Sobald das Paket freigeschaltet ist, kannst du hier üben (siehe „Lerninhalte“ unten).',
+    unavailable: 'Die Lerninhalte sind auf diesem Gerät noch nicht lesbar (siehe „Lerninhalte“ unten).',
   }[content.state];
 
   return h(doc, 'main', { class: 'shell', 'data-screen': 'home', 'data-profile-id': profile.profileId },
@@ -83,15 +86,14 @@ export function renderHomeScreen(doc, o) {
           h(doc, 'span', { id: `hint-${type}`, class: 'exercise-btn__hint', 'data-role': 'hint', text: exerciseHint(info) })));
       }))),
 
+    // Container-Layout: Paketstatus, Container-Zustände, Laden/Freischalten (nicht im Dev-Demo-Modus).
+    content.demo ? null : renderContentSection(doc, { unlock: o.unlock, content, onDownload: o.onDownload, onUnlock: o.onUnlock }),
+
     h(doc, 'section', { class: 'card', 'aria-labelledby': 'h-backup', 'data-section': 'backup' },
       h(doc, 'h2', { id: 'h-backup', text: 'Sichern & Wiederherstellen' }),
       h(doc, 'p', { class: 'sub', text: 'Lernstand als Datei sichern oder auf einem anderen Gerät wiederherstellen.' }),
       h(doc, 'button', { type: 'button', class: 'button--secondary', 'data-action': 'open-transfer', onClick: o.onOpenTransfer }, 'Sichern & Wiederherstellen')),
 
-    o.unlock.unlocked ? null : h(doc, 'section', { class: 'card', 'aria-labelledby': 'h-unlock' },
-      h(doc, 'h2', { id: 'h-unlock', text: 'Freischaltung' }),
-      h(doc, 'p', {}, 'Status: ', h(doc, 'strong', { text: 'nicht freigeschaltet' })),
-      h(doc, 'button', { type: 'button', disabled: true, text: 'Freischalten (folgt)' })),
     o.settingsSection ?? null,
     h(doc, 'p', { class: 'status', text: `Build: ${o.buildId} · Paket: ${o.unlock.state}` }));
 }

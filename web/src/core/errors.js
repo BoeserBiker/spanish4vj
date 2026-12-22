@@ -44,6 +44,32 @@ export class SchemaVersionError extends Error {
 }
 
 /**
+ * Inhaltspaket/Container nicht lesbar (Freischaltung, Download, `unlock.readContainer`).
+ * `message` ist eine deutsche Meldung für die Anzeige und enthält NIE Inhalte, Passphrasen oder Schlüssel.
+ * Codes (maschinenlesbar, Konzept §4.4/§4.5, DM F1–F20):
+ *   nicht-freigeschaltet  kein aktives Paket oder kein gültiger Grant
+ *   fehlt                 Container/Paket lokal oder auf dem Server nicht vorhanden
+ *   format                Header/Manifest/Payload verletzt das Format (Magic, Version, Typ, Längen, Schema)
+ *   kdf-grenzen           KDF-Parameter außerhalb der erlaubten Grenzen (vor der Ableitung geprüft)
+ *   passphrase-falsch     Freischalt-Passphrase passt nicht zum Keyblock
+ *   schluessel-falsch     Container passt nicht zum Inhaltsschlüssel des aktiven Pakets
+ *   beschaedigt           Größe/SHA-256/GCM-Tag stimmt nicht (Übertragungs- oder Speicherfehler, Manipulation)
+ *   veraltet              Container/Paket stammt aus einer älteren Paketversion (Mix/Rollback)
+ *   inkonsistent          Manifest ≠ authentifizierte Liste im Keyblock
+ *   app-zu-alt            Paket braucht eine neuere App (minAppSchema/contentSchemaVersion)
+ *   offline               kein Netz (nur Download/Update-Prüfung)
+ *   speicher              IndexedDB nicht verfügbar oder Schreibfehler
+ */
+export class ContentError extends Error {
+  /** @param {string} code @param {string} message @param {{cause?: unknown}} [options] */
+  constructor(code, message, options) {
+    super(message, options);
+    this.name = 'ContentError';
+    this.code = code;
+  }
+}
+
+/**
  * Export/Import des Lernstands ist fehlgeschlagen oder die Datei wurde abgelehnt.
  * `message` ist eine verständliche deutsche Meldung für die Anzeige; `code` ist maschinenlesbar.
  * Codes: zu-gross, leer, kein-json, falsches-format, version-ungueltig, version-neuer, pruefsumme,

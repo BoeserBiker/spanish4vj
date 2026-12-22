@@ -168,11 +168,11 @@ Krypto-Konzept (`web/public/data/`, `web/tests/fixtures/`, `web/dist/`).
 
 | Modul | Funktionen | Konzept-Bezug |
 |---|---|---|
-| `unlock/unlock.js` | `getUnlockStatus()`, `checkForUpdate()`, `downloadPackage()`, `unlockPackage(passphrase)`, `readContainer(id)`; `PACKAGE_STATES` (noch Platzhalter) | §4 Versions-/Hash-Erkennung, Paket-Lebenszyklus |
+| `unlock/unlock.js` | **implementiert**: `getUnlockStatus()`, `checkForUpdate()`, `downloadPackage()`, `unlockPackage(passphrase)`, `listContainers()`, `readContainer(id)`; `PACKAGE_STATES` – siehe „Lerninhalte: Container-Layout und Freischaltung“ | §4 Versions-/Hash-Erkennung, Paket-Lebenszyklus |
 | `profiles/profiles.js` | Krypto-Lebenszyklus `unlockProfile()`, `lockProfile()`, `changePassphrase()` … (noch Platzhalter, wartet auf D-02/03/04); `profileDbName()` | §3.4 Profil-Lebenszyklus |
 | `storage/db.js` | `openCoreDb()`, `openProfileDb()` (**implementiert**); Konstanten für DB-/Store-Namen | §3.2 IndexedDB-Schema |
 | `storage/progress-store.js` | **implementiert**, siehe „Fortschrittsspeicher je Profil“ | §3.2, §3.3, §3.5 |
-| `crypto/` | – (folgt) | §2, §4.1 Header-Layout |
+| `crypto/` | Inhaltspaket: `header.js` (S4VJ-Header, KDF-Grenzen), `kdf.js`/`kdf-client.js`/`kdf-worker.js` (Argon2id/PBKDF2 im Dedicated Worker), `content-package.js` (Manifest, Keyblock, Container), `limits.js`. Lernstand-Verschlüsselung (Profile) folgt | §2, §4.1 Header-Layout, §5.1 |
 
 Regeln, die schon jetzt gelten:
 - Freischaltung schreibt nur in die Core-DB, nie in Profil-DBs.
@@ -359,7 +359,8 @@ Start ─ kein aktives Profil ─► Profilauswahl („Willkommen“ / „Wer le
 | Datei | Aufgabe |
 |---|---|
 | `src/app/learning.js` | **Ohne DOM.** `prepareExercise({type, profile, lessons, count, …})` → `{createSession, poolSize, dueCount, newCount, problems}`: holt Fragen/Karten, wählt fällige und neue zuerst, schreibt jede Antwort über `profile.startSession(type)` ins Profil. `loadProfileOverview(profile)` → Quote, geübt, gelernt, fällig (+ je Übungstyp fällig/neu). `rankDueItems` |
-| `src/app/content.js` | `loadContent()` → `{state: 'ready'\|'locked'\|'unavailable', lessons}`. **Produktiv noch „gesperrt“**: `unlock.readContainer()` und das Container-Layout fehlen; es werden keine Inhalte erfunden, die Übungen bleiben deaktiviert (Hinweis auf der Startseite) |
+| `src/app/content.js` | `loadContent()` → `{state: 'ready'\|'locked'\|'unavailable', lessons, containers, reason}`. Liest nach der Freischaltung jeden Container einzeln über `unlock.readContainer()`; ein fehlender/fehlerhafter Container sperrt die übrigen Lektionen nicht |
+| `src/ui/content-view.js` | Bereich „Lerninhalte“ auf der Startseite: Status, Container-Liste (geladen/fehlt/fehlerhaft), „Inhalte laden“, Passphrase-Formular „Freischalten“ |
 | `src/ui/app-shell.js` | Ablaufsteuerung, Router, bindet die Übungs-Views ein |
 | `src/ui/profile-view.js` | Profilauswahl: wechseln, anlegen (Name, Farbe), löschen (mit Bestätigung); je Profil eine Statistikzeile |
 | `src/ui/home-view.js` | Startseite: aktives Profil + „wechseln“, Fortschrittsanzeige, Übungsliste („3 fällig · 2 neu“) |
@@ -488,6 +489,52 @@ der App und ohne Mikrofon.
   und `npm run check:speech` (headless Chrome 390×844 Touch, echte IndexedDB und Reloads; `speechSynthesis` wird durch ein
   protokollierendes Fake ersetzt, außerdem Läufe nur mit englischer Stimme, ohne API, mit werfendem `speak()` und mit der echten
   Browser-API).
+
+
+## Lerninhalte: Container-Layout und Freischaltung
+
+Die Lektionen liegen **verschlüsselt** unter `web/public/data/` (Konzept §4.1/§4.2, Format in
+`src/crypto/content-package.js`):
+
+| Datei | Inhalt |
+|---|---|
+| `manifest.json` | neutral: `{formatVersion: 1, packageVersion, containers: [{id, file, size, sha256}]}` – ein Eintrag `k` (Keyblock), sonst `c01`, `c02`, … |
+| `keyblock.s4vj` | Typ 0x03, Argon2id (m=19456, t=2, p=1); enthält den Inhaltsschlüssel (CDK) und die **authentifizierte** Containerliste |
+| `cNN.s4vj` | Typ 0x01, AES-256-GCM mit dem CDK, Header = AAD; **eine Lektion je Container** (`{format: "s4vj-content", containerId, kind: "lesson", lesson}`) |
+
+Ablauf in der App (Bereich „Lerninhalte“ auf der Startseite):
+
+1. **Inhalte laden** (einmalig online): Manifest mit `cache: 'no-store'`, jede Datei mit Größe + SHA-256
+   geprüft (bis 3 Versuche), Ablage verschlüsselt in der Core-DB. Ältere Paketversionen werden abgelehnt (Rollback-Schutz).
+2. **Freischalten** mit der gemeinsamen Freischalt-Passphrase: KDF-Grenzen werden **vor** der Ableitung geprüft
+   (präparierte Dateien lösen keinen teuren Lauf aus), Ableitung im Dedicated Worker, Probe-Entschlüsselung aller
+   Container, dann Umschalten in **einer** Transaktion. Der CDK wird nur unter einem nicht exportierbaren
+   Geräteschlüssel verpackt gespeichert (Grant) – Passphrase und Klartext nie.
+3. **`readContainer(id)`** entschlüsselt beim App-Start jeden Container einzeln **nur im RAM**. Ergebnis je Container:
+   `geladen`, `fehlt` (lokal nicht vorhanden) oder `fehlerhaft` (Prüfsumme/GCM/Format, falscher Schlüssel,
+   Container einer älteren Paketversion). Defekte Container sperren die übrigen Lektionen nicht; „Inhalte erneut laden“ repariert.
+4. Danach läuft alles offline; nach einem App-Update bleibt die Freischaltung bestehen (D-06, Entscheidung 8b).
+
+Fehlercodes (`ContentError.code`, Meldungen ohne Inhalte): `nicht-freigeschaltet`, `fehlt`, `format`, `kdf-grenzen`,
+`passphrase-falsch`, `schluessel-falsch`, `beschaedigt`, `veraltet`, `inkonsistent`, `app-zu-alt`, `offline`, `speicher`.
+
+**Paket erzeugen (nur lokal bei Jörg):**
+
+```bash
+cd web
+npm run encrypt -- --src "<Vault>/…/inhalte_roh"     # Passphrase wird verdeckt abgefragt (oder S4VJ_FP)
+npm run guard && git add public/data && git commit   # Guard prüft Header, Typen, KDF-Grenzen, Manifest
+```
+
+`--src` muss außerhalb des Repos liegen; aufgenommen werden nur Lektionen mit `status: "freigegeben"`
+(`--alle-status` für alle). Die Paketversion steigt automatisch. Vor dem Schreiben prüft das Skript das Paket per
+Round-Trip mit dem App-Leser. Die Passphrase wird nie als Argument übergeben, gespeichert oder ausgegeben.
+
+**Prüfen:** `npm test` (`tests/unlock.test.js`, `tests/content-package.test.js`: Negativfälle fehlender Container,
+falscher Schlüssel, alter Container, KDF-Grenzen, Rollback, Inkonsistenz, „kein Klartext in der DB“) und
+`npm run check:content` (headless Chrome 390×844, echtes Argon2id-Paket aus synthetischen Lektionen: laden →
+falsche/richtige Passphrase → Multiple Choice + Karteikarten → Reload ohne Server → Container „fehlt“/„fehlerhaft“ →
+Reparatur → Klartext-Suche in IndexedDB/Cache/localStorage).
 
 
 ## Entwicklungsablauf
@@ -666,9 +713,9 @@ Nach dem Build wird geprüft, dass `dist/index.html` und `dist/manifest.webmanif
     (D-02/D-03/D-04, Profil-Passphrase D-07) im Klartext in die lokale IndexedDB.
 13. **SRS (D-12):** Standard ist Leitner (5 Boxen, 1/2/4/8/16 Tage). Andere Intervalle oder
     SM-2/FSRS sind nur `srs.js` + eine Migration.
-14. **Inhaltsquelle:** `content.readLessons()` ist ein Platzhalter, bis `unlock.readContainer()` und das
-    Container-Layout (welche Container-IDs, welches JSON) feststehen. Bis dahin sind die Übungen in der
-    Produktions-App deaktiviert; getestet wird mit synthetischen Dev-Lektionen (`?content=demo`).
+14. **Inhaltsquelle:** erledigt (Freigabe 11a) – `unlock.readContainer()` und das Container-Layout
+    (eine Lektion je Container `cNN`, siehe „Lerninhalte: Container-Layout und Freischaltung“) sind umgesetzt.
+    Offen bleibt nur, dass Jörg das echte Paket mit `npm run encrypt` erzeugt und committet.
 15. **Profile ohne Passphrase:** Profilwechsel in der UI ist derzeit ungeschützt (jeder am Gerät kann beide
     Profile öffnen). Passphrase/Entsperren (D-07) kommt mit der Krypto-Schicht; die Profilauswahl ist dafür
     der Einstiegspunkt. Auch „Profil löschen“ verlangt bisher nur eine Bestätigung, nicht die Passphrase.

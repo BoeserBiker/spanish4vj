@@ -3,17 +3,19 @@ import assert from 'node:assert/strict';
 import * as unlock from '../src/unlock/unlock.js';
 import * as profiles from '../src/profiles/profiles.js';
 import * as db from '../src/storage/db.js';
-import { NotImplementedError } from '../src/core/errors.js';
+import { ContentError, NotImplementedError } from '../src/core/errors.js';
 
-test('unlock: Schnittstelle vollständig, Platzhalter melden NotImplemented', async () => {
-  for (const fn of ['getUnlockStatus', 'checkForUpdate', 'downloadPackage', 'unlockPackage', 'readContainer']) {
+test('unlock: Schnittstelle vollständig, ohne Speicher sauberer ContentError', async () => {
+  for (const fn of ['getUnlockStatus', 'checkForUpdate', 'downloadPackage', 'unlockPackage', 'readContainer', 'listContainers']) {
     assert.equal(typeof unlock[fn], 'function', fn);
   }
   const status = await unlock.getUnlockStatus();
   assert.equal(status.unlocked, false);
   assert.equal(status.reason, 'first-run');
   assert.ok(unlock.PACKAGE_STATES.includes(status.state));
-  await assert.rejects(unlock.unlockPackage('dummy'), NotImplementedError);
+  // Node ohne IndexedDB: kein Absturz, sondern ein ContentError mit Code (Details in tests/unlock.test.js).
+  await assert.rejects(unlock.unlockPackage('dummy'), (e) => e instanceof ContentError && e.code === 'speicher');
+  await assert.rejects(unlock.readContainer('c01'), (e) => e instanceof ContentError && e.code === 'speicher');
 });
 
 test('profiles: Schnittstelle vollständig', async () => {

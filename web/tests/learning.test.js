@@ -10,8 +10,8 @@ import { seededRng } from '../src/exercises/mc-logic.js';
 import {
   EXERCISE_TYPES, LEARNED_MIN_BOX, formatAccuracy, loadProfileOverview, prepareExercise, rankDueItems,
 } from '../src/app/learning.js';
-import { loadContent } from '../src/app/content.js';
-import { NotImplementedError } from '../src/core/errors.js';
+import { loadContent, readLessons } from '../src/app/content.js';
+import { ContentError, NotImplementedError } from '../src/core/errors.js';
 import { DAY_MS } from '../src/storage/srs.js';
 
 const lesson = (id, n) => ({
@@ -250,15 +250,36 @@ test('Ungültige Einträge werden gemeldet (ohne Inhalt) und blockieren die Übu
   assert.ok(!prepared.problems[0].includes('nur'), 'Meldung enthält keinen Inhalt');
 });
 
-test('Inhalte: gesperrt, nicht lesbar (NotImplemented), bereit', async () => {
-  assert.deepEqual(await loadContent(), { state: 'locked', lessons: [] }, 'Standard: noch nicht freigeschaltet');
+test('Inhalte: gesperrt, nicht lesbar, bereit, Container-Zustände', async () => {
+  assert.deepEqual(await loadContent(), { state: 'locked', lessons: [], containers: [], reason: 'first-run' }, 'Standard: noch nicht freigeschaltet');
   const unlocked = { getStatus: async () => ({ unlocked: true }) };
-  assert.deepEqual(await loadContent(unlocked), { state: 'unavailable', lessons: [] }, 'readLessons ist noch Platzhalter');
-  assert.deepEqual(await loadContent({ ...unlocked, readLessons: async () => LESSONS }), { state: 'ready', lessons: LESSONS });
+  assert.deepEqual(await loadContent({ ...unlocked, readLessons: async () => LESSONS }), { state: 'ready', lessons: LESSONS, containers: [], reason: null });
+  assert.deepEqual(await loadContent({ ...unlocked, readLessons: async () => ({ lessons: [], containers: [] }) }),
+    { state: 'unavailable', lessons: [], containers: [], reason: 'keine-lesbaren-inhalte' });
+  // Ein fehlender und ein beschädigter Container sperren die übrigen Lektionen nicht.
+  const source = {
+    listContainers: async () => ['c01', 'c02', 'c03', 'c04'],
+    readContainer: async (id) => {
+      if (id === 'c02') throw new ContentError('fehlt', 'x');
+      if (id === 'c04') throw new ContentError('schluessel-falsch', 'x');
+      return { lesson: LESSONS[0] };
+    },
+  };
+  const read = await readLessons(source);
+  assert.equal(read.lessons.length, 2);
+  assert.deepEqual(read.containers.map((c) => [c.id, c.state, c.code]),
+    [['c01', 'geladen', null], ['c02', 'fehlt', 'fehlt'], ['c03', 'geladen', null], ['c04', 'fehlerhaft', 'schluessel-falsch']]);
+  const all = await loadContent({ ...unlocked, readLessons: () => readLessons(source) });
+  assert.equal(all.state, 'ready');
+  assert.equal(all.containers.length, 4);
   const warn = mock.method(console, 'warn', () => {}); // erwartete Warnung nicht ins Testprotokoll schreiben
   try {
-    assert.deepEqual(await loadContent({ ...unlocked, readLessons: async () => { throw new Error('kaputt'); } }), { state: 'unavailable', lessons: [] });
+    assert.deepEqual(await loadContent({ ...unlocked, readLessons: async () => { throw new Error('kaputt'); } }),
+      { state: 'unavailable', lessons: [], containers: [], reason: 'unbekannt' });
     assert.equal(warn.mock.callCount(), 1, 'unerwartete Fehler werden protokolliert');
+    assert.deepEqual(await loadContent({ ...unlocked, readLessons: async () => { throw new ContentError('nicht-freigeschaltet', 'x'); } }),
+      { state: 'unavailable', lessons: [], containers: [], reason: 'nicht-freigeschaltet' });
+    assert.equal(warn.mock.callCount(), 1, 'erwartete ContentError werden nicht protokolliert');
   } finally { warn.mock.restore(); }
   assert.ok(new NotImplementedError('x') instanceof Error);
 });

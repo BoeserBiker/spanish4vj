@@ -105,3 +105,11 @@
 .msg:focus { outline: none; }
 .msg:focus-visible { outline: 3px solid var(--color-azulejo); outline-offset: 2px; }
 input[type='file'].field { padding: 10px 12px; }
+
+/* Lerninhalte: Container-Layout (ui/content-view.js) – Zustand immer als Text, Farbe nur zusätzlich */
+.container-list { list-style: none; margin: .5rem 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.container-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--color-bg-subtle); border-left: 4px solid var(--color-olive); }
+.container-item__title { min-width: 0; overflow-wrap: anywhere; }
+.container-item__state { flex: none; font-size: .85rem; font-weight: 600; padding: 2px 10px; border-radius: var(--radius-full); background: var(--color-olive-soft); color: var(--color-olive); }
+.container-item--fehlt, .container-item--fehlerhaft { border-left-color: var(--color-granatapfel); }
+.container-item--fehlt .container-item__state, .container-item--fehlerhaft .container-item__state { background: var(--color-granatapfel-soft); color: var(--color-text-primary); }

@@ -1,8 +1,20 @@
-# src/crypto/ – bewusst leer
+# src/crypto/ – Krypto-Schicht
 
-Krypto-Implementierung (Argon2id/PBKDF2, AES-256-GCM, `S4VJ`-Header, Key-Wrapping)
-folgt in einem eigenen Task gemäß `docs/krypto-datenmodell-speicherkonzept.md` §2 und §4.1,
-sobald D-02, D-03 und D-04 entschieden sind. `unlock/` und `profiles/` rufen später nur
-diese Schicht auf und implementieren selbst keine Kryptografie.
+Inhaltspaket (Konzept `docs/krypto-datenmodell-speicherkonzept.md` §2, §4.1, §5.1):
+
+| Datei | Aufgabe |
+|---|---|
+| `limits.js` | Formatkonstanten und KDF-Grenzen (müssen `scripts/plaintext-guard.rules.json` entsprechen; Test vergleicht beide) |
+| `header.js` | S4VJ-Header lesen/schreiben; alle Prüfungen inkl. KDF-Grenzen **vor** jeder Ableitung |
+| `kdf.js` | Argon2id (hash-wasm) bzw. PBKDF2 nur, wenn die Datei es verlangt; Passphrase NFC + UTF-8 |
+| `kdf-client.js` / `kdf-worker.js` | Ableitung im Dedicated Worker (Fallback Hauptthread) |
+| `content-package.js` | Manifest, Keyblock, Inhaltscontainer (eine Lektion je Container), AES-256-GCM |
+
+`unlock/` orchestriert nur (Download, Freischaltung, Grant, `readContainer`) und implementiert selbst keine
+Kryptografie. Das Encrypt-Skript (`scripts/encrypt-content.mjs` → `scripts/lib/package-writer.mjs`) nutzt
+dieselben Module (Round-Trip, Konzept R-06).
+
+Lernstand-Verschlüsselung der Profile (D-07) folgt in einem eigenen Task; `profiles/` ruft dann ebenfalls nur
+diese Schicht auf.
 
 Regel E8: Krypto nur im Window oder Dedicated Worker, nie im SharedWorker/Service Worker.

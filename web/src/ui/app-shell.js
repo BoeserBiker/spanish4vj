@@ -22,7 +22,7 @@ import { openProgressStore } from '../storage/progress-store.js';
 import { DEFAULT_SETTINGS } from '../storage/schema.js';
 import { createSpeaker } from '../speech/speech.js';
 import { applyImport, createExport, parseBundleText, planImport, readImportFile } from '../transfer/transfer.js';
-import { getUnlockStatus } from '../unlock/unlock.js';
+import { downloadPackage, getUnlockStatus, unlockPackage } from '../unlock/unlock.js';
 import { PROFILE_COLORS, h } from './dom.js';
 import { renderHomeScreen } from './home-view.js';
 import { renderProfileScreen } from './profile-view.js';
@@ -58,6 +58,8 @@ const EMPTY_OVERVIEW = Object.freeze({
  * @param {Awaited<ReturnType<typeof openProgressStore>>} [deps.store]
  * @param {() => Promise<import('../app/content.js').ContentResult>} [deps.loadContent]
  * @param {() => Promise<{unlocked: boolean, state: string}>} [deps.getUnlockStatus]
+ * @param {(options: object) => Promise<{state: string}>} [deps.downloadPackage]  Standard: unlock.downloadPackage
+ * @param {(passphrase: string) => Promise<unknown>} [deps.unlockPackage]         Standard: unlock.unlockPackage
  * @param {number} [deps.sessionSize]
  * @param {() => number} [deps.rng]
  * @param {() => number} [deps.now]
@@ -80,8 +82,8 @@ export async function renderAppShell(root, deps = {}) {
     return null;
   }
 
-  const unlock = await (deps.getUnlockStatus ?? getUnlockStatus)();
-  const content = await (deps.loadContent ?? loadContent)();
+  let unlock = await (deps.getUnlockStatus ?? getUnlockStatus)();
+  let content = await (deps.loadContent ?? loadContent)();
   const sessionSize = deps.sessionSize ?? SESSION_SIZE;
   // Sprachausgabe: ohne Browser-Unterstützung ist das ein „stummer“ Sprecher (supported=false), nie ein Fehler.
   const speaker = deps.speaker ?? createSpeaker();
@@ -91,6 +93,32 @@ export async function renderAppShell(root, deps = {}) {
     root.replaceChildren(element);
     element.querySelector('[data-focus="screen"]')?.focus({ preventScroll: false });
     window.scrollTo?.(0, 0);
+  }
+
+  /** Freischaltstatus und Inhalte neu lesen (nach Laden/Freischalten). */
+  async function refreshContent() {
+    unlock = await (deps.getUnlockStatus ?? getUnlockStatus)();
+    content = await (deps.loadContent ?? loadContent)();
+  }
+
+  /** Paket laden bzw. fehlende/beschädigte Container nachladen (braucht Internet). Fehler zeigt content-view.js. */
+  async function onDownload({ onProgress } = {}) {
+    const result = await (deps.downloadPackage ?? downloadPackage)({ onProgress });
+    await refreshContent();
+    await showHome({
+      notice: result?.state === 'active'
+        ? 'Inhalte geprüft und fehlende Teile nachgeladen.'
+        : unlock.unlocked && !unlock.updateAvailable ? 'Inhalte sind aktuell.' : 'Inhalte geladen. Bitte jetzt freischalten.',
+    });
+  }
+
+  /** Freischalten mit der Freischalt-Passphrase. Die Passphrase wird nur weitergereicht, nie gespeichert. */
+  async function onUnlock(passphrase) {
+    await (deps.unlockPackage ?? unlockPackage)(passphrase);
+    await refreshContent();
+    await showHome({
+      notice: content.state === 'ready' ? 'Inhalte freigeschaltet – die Übungen sind bereit.' : 'Freigeschaltet, aber die Inhalte sind nicht lesbar.',
+    });
   }
 
   /** Einstellungen des Profils; bei Lesefehler Standardwerte (die Übungen laufen dann ohne Sprachausgabe weiter). */
@@ -199,6 +227,8 @@ export async function renderAppShell(root, deps = {}) {
       onStart: (type) => { startExercise(type); },
       onSwitchProfile: () => { showProfiles(); },
       onOpenTransfer: () => { showTransfer({ from: 'home' }); },
+      onDownload,
+      onUnlock,
     }));
   }
 
