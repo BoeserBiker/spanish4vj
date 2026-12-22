@@ -141,6 +141,36 @@ export function validateProgressRecord(record, maxBox) {
 }
 
 /**
+ * @typedef {object} SettingsRecord       Einstellungen des Profils (`settings`-Store, ein Datensatz je Profil)
+ * @property {number} schemaVersion
+ * @property {'settings'} type
+ * @property {boolean} speechEnabled      Sprachausgabe (Vorlesen-Buttons) eingeschaltet – Standard: aus
+ * @property {number} updatedAt
+ */
+
+/** Standard-Einstellungen eines Profils (ohne gespeicherten Datensatz). Neue Felder hier mit Standardwert ergänzen. */
+export const DEFAULT_SETTINGS = Object.freeze({ speechEnabled: false });
+const SETTINGS_KEYS = Object.freeze(Object.keys(DEFAULT_SETTINGS));
+
+/**
+ * Prüft eine Änderung an den Einstellungen streng (Whitelist, Typen) – unbekannte Felder werden abgelehnt,
+ * damit sich keine beliebigen Daten im Profil ablegen lassen.
+ * @param {any} patch
+ * @returns {Partial<typeof DEFAULT_SETTINGS>}
+ */
+export function validateSettingsPatch(patch) {
+  const fail = (field) => { throw new StorageValidationError(`Ungültige Einstellung: ${field}.`); };
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail('(Objekt erwartet)');
+  const out = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (!SETTINGS_KEYS.includes(key)) fail(key);
+    if (typeof value !== typeof DEFAULT_SETTINGS[key]) fail(key);
+    out[key] = value;
+  }
+  return out;
+}
+
+/**
  * Migrationskette für Datensätze: MIGRATIONS[n] hebt einen Datensatz von n-1 auf n.
  * Version 1 ist die erste Version → noch leer. Beispiel für später:
  *   MIGRATIONS[2] = (rec) => ({ ...rec, schemaVersion: 2, neuesFeld: … })

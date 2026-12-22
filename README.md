@@ -138,6 +138,7 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     │   ├── check-mc.mjs     Multiple-Choice-E2E (mobil/Touch/Tastatur) per headless Chrome
     │   ├── check-fc.mjs     Karteikarten-E2E per headless Chrome
     │   ├── check-app.mjs    App-E2E: Profile, Übungen, Lernstand je Profil (echte IndexedDB + Reload)
+    │   ├── check-speech.mjs Sprachausgabe-E2E (Fake-speechSynthesis, ohne API, echte API)
     │   └── check-storage.mjs  Fortschrittsspeicher-E2E (echte IndexedDB + Reload) per headless Chrome
     ├── src/
     │   ├── main.js          Einstieg: startet die App-Shell (Dev-Zweige für Demos)
@@ -151,7 +152,8 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     │   ├── exercises/       Multiple Choice: mc-logic.js (Logik), mc-view.js (UI), mc-demo.js (nur Dev)
     │   │                    Karteikarten:     fc-logic.js (Logik), fc-view.js (UI), fc-demo.js (nur Dev)
     │   ├── crypto/          bewusst leer (eigener Task, siehe README darin)
-    │   ├── ui/              App-Shell, Profilauswahl, Startseite (profile-view.js, home-view.js, dom.js), update-banner.js
+    │   ├── ui/              App-Shell, Profilauswahl, Startseite (profile-view.js, home-view.js, dom.js), settings-view.js, update-banner.js
+    │   ├── speech/          Sprachausgabe: speech.js (Web Speech API, ohne DOM), speech-ui.js (Vorlesen-Button)
     │   └── styles/          tokens.css (Design-Tokens 1:1 aus design-konzept §8), app.css
     └── tests/               node:test – Manifest/Icons/HTML, Modul-Schnittstellen, Klartext-Guard
         └── helpers/         s4vj-dummy.js: erzeugt synthetische S4VJ-Container für Tests
@@ -386,6 +388,36 @@ Karteikarten im zweiten Profil → Wechsel hin und zurück (jeweils eigener Lern
 Fälliges → Abbruch speichert → Profil löschen (aktiv / nicht aktiv) → gesperrter Zustand. Ob Ergebnisse im richtigen
 Profil landen, wird direkt in den IndexedDB-Datenbanken der Profile geprüft, nicht nur über die Anzeige.
 
+## Sprachausgabe (Bonus)
+
+Optionales Vorlesen über die Web Speech API (`speechSynthesis`) – rein lokal im Browser, ohne Netzwerk-Dienst
+der App und ohne Mikrofon.
+
+- **Einschalter je Profil:** Startseite → „Einstellungen“ → „Sprachausgabe (Vorlesen)“. Standard **aus**. Der Wert
+  steht im Store `settings` der Profil-Datenbank (`progress(profileId).getSettings()/saveSettings({speechEnabled})`,
+  Whitelist-Validierung, Standardwerte in `DEFAULT_SETTINGS`). Jedes Profil hat seinen eigenen Wert; er übersteht
+  Reload und Profilwechsel. Mit eingeschalteter Sprachausgabe erscheint „Stimme testen“.
+- **Multiple Choice:** „Frage vorlesen“ (Frage + Antworten A–D); nach dem Prüfen zusätzlich „Antwort vorlesen“
+  (richtige Antwort + Erklärung).
+- **Karteikarten:** „Vorlesen“ liest die gerade sichtbare Seite („Vorderseite/Rückseite vorlesen“).
+- **Verhalten:** Zweiter Klick stoppt. Wer weiterblättert, beantwortet, umdreht oder die Übung verlässt, beendet die
+  laufende Ausgabe. Die Buttons lösen nie Antworten oder Umdrehen aus (Leertaste/Enter auf dem Button nur Vorlesen);
+  der Lernablauf und die Ergebnisse sind unverändert.
+- **Feature-Detection / Fallback:** Fehlt `speechSynthesis` oder `SpeechSynthesisUtterance`, gibt es einen „stummen“
+  Sprecher (`supported: false`): keine Buttons, der Schalter ist deaktiviert und erklärt es. Jeder Browser-Aufruf ist
+  abgefangen (wirft `speak()`, passiert nichts). Die gespeicherte Einstellung bleibt unverändert.
+- **Deutsche Stimme:** Gewählt wird eine `de-*`-Stimme (de-DE bevorzugt, lokale vor Netzwerk-Stimmen, weil die App offline
+  läuft), `utterance.lang = 'de-DE'`. Ist die Stimmenliste geladen und enthält **keine** deutsche Stimme, bleiben die Buttons
+  ausgeblendet und die Einstellungen sagen warum. Ist die Liste noch leer (Chrome lädt sie asynchron), wird es mit
+  `lang` versucht; kommt später eine Liste ohne deutsche Stimme, verschwinden die Buttons wieder (`voiceschanged`).
+- **Code:** `src/speech/speech.js` (Sprecher, ohne DOM, testbar mit Fake), `src/speech/speech-ui.js` (Button),
+  `src/ui/settings-view.js` (Schalter), die Übungs-Views bekommen optional `config.speech` (ohne bleibt alles wie vorher;
+  die Dev-Demos `/?demo=mc|fc` haben bewusst keine Sprachausgabe).
+- **Prüfen:** `npm test` (`tests/speech.test.js`: Sprecher mit Fake-`speechSynthesis`, Fallbacks, Einstellungen je Profil)
+  und `npm run check:speech` (headless Chrome 390×844 Touch, echte IndexedDB und Reloads; `speechSynthesis` wird durch ein
+  protokollierendes Fake ersetzt, außerdem Läufe nur mit englischer Stimme, ohne API, mit werfendem `speak()` und mit der echten
+  Browser-API).
+
 ## Entwicklungsablauf
 
 1. Branch anlegen, im Ordner `web/` `npm ci` ausführen (aktiviert dabei die Git-Hooks) und
@@ -570,3 +602,9 @@ Nach dem Build wird geprüft, dass `dist/index.html` und `dist/manifest.webmanif
     der Einstiegspunkt. Auch „Profil löschen“ verlangt bisher nur eine Bestätigung, nicht die Passphrase.
 16. **„Gelernt“:** Als gelernt zählt ein Item ab Leitner-Box 3 (`LEARNED_MIN_BOX`). Passt das zur gewünschten
     Anzeige (z. B. erst ab Box 4/5)? Eine Zahl in `learning.js`.
+17. **Sprache beim Vorlesen:** Laut Auftrag liest die App mit **deutscher** Stimme vor. Spanische Wörter/Sätze in
+    Fragen und Karten klingen damit falsch ausgesprochen. Besser wäre ein Sprachfeld je Frage/Karte oder je Textteil
+    (`es-ES`); `speak(text, { lang })` kann das bereits, es fehlt nur die Information im Lektionsschema.
+18. **Einstellungen und Export:** Die Einstellungen (nur `speechEnabled`) liegen im Profil, werden aber vom
+    Export/Import des Lernstands (`replaceAll`: Fortschritt + Sitzungen) nicht mitgenommen – nach einer
+    Wiederherstellung ist die Sprachausgabe wieder aus. Sollen Einstellungen mit ins Exportformat?

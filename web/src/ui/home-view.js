@@ -28,6 +28,7 @@ export function exerciseHint(info) {
  * @param {() => void} o.onSwitchProfile
  * @param {string} [o.notice]                  z. B. Hinweis nach einer Übung
  * @param {boolean} [o.installHint]            „Zum Home-Bildschirm hinzufügen“ anzeigen
+ * @param {HTMLElement} [o.settingsSection]    fertiger Einstellungsbereich (ui/settings-view.js)
  * @returns {HTMLElement}
  */
 export function renderHomeScreen(doc, o) {
@@ -86,5 +87,6 @@ export function renderHomeScreen(doc, o) {
       h(doc, 'h2', { id: 'h-unlock', text: 'Freischaltung' }),
       h(doc, 'p', {}, 'Status: ', h(doc, 'strong', { text: 'nicht freigeschaltet' })),
       h(doc, 'button', { type: 'button', disabled: true, text: 'Freischalten (folgt)' })),
+    o.settingsSection ?? null,
     h(doc, 'p', { class: 'status', text: `Build: ${o.buildId} · Paket: ${o.unlock.state}` }));
 }

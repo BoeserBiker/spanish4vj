@@ -13,6 +13,9 @@
  *  - Inhalte werden nur per `textContent` eingefügt (nie als HTML).
  */
 import '../styles/mc.css';
+import '../styles/speech.css';
+import { createSpeakButton } from '../speech/speech-ui.js';
+import { asSentence } from '../speech/speech.js';
 
 /** Kleiner DOM-Helfer. */
 function h(doc, tag, props = {}, ...children) {
@@ -37,6 +40,7 @@ let uid = 0;
  * @param {() => ReturnType<import('./mc-logic.js').createMcSession>} config.createSession  frische Sitzung (auch für „Nochmal“)
  * @param {(info: {result: object, completed: boolean}) => void} [config.onExit]  „Fertig“ bzw. Abbruch bestätigt
  * @param {string} [config.title]
+ * @param {import('../speech/speech.js').Speaker} [config.speech]  optionale Sprachausgabe; ohne (oder ohne Unterstützung) gibt es keine Vorlesen-Buttons
  * @returns {{destroy(): void, readonly session: object}}
  */
 export function mountMcExercise(root, config) {
@@ -152,7 +156,20 @@ export function mountMcExercise(root, config) {
     const group = h(doc, 'fieldset', { class: 'mc-options', 'aria-labelledby': qId }, h(doc, 'legend', { class: 'sr-only', text: 'Antwortmöglichkeiten' }), options);
 
     const hint = answered ? null : h(doc, 'p', { class: 'mc-hint', role: 'status', 'aria-live': 'polite' });
-    return [heading, group, hint, answered ? feedbackBar(fb) : actionBar()];
+    return [heading, speakRow(q, fb, answered), group, hint, answered ? feedbackBar(fb) : actionBar()];
+  }
+
+  /** Vorlesen (optional): Frage samt Antwortmöglichkeiten; nach dem Prüfen zusätzlich die richtige Antwort. */
+  function speakRow(q, fb, answered) {
+    const speakQuestion = createSpeakButton(doc, config.speech, {
+      key: `${id}-q${session.position}`, label: 'Frage und Antwortmöglichkeiten vorlesen', text: 'Frage vorlesen',
+      getText: () => [asSentence(q.question), ...q.options.map((text, i) => asSentence(`${LETTERS[i]}: ${text}`))].join(' '),
+    });
+    const speakAnswer = answered ? createSpeakButton(doc, config.speech, {
+      key: `${id}-a${session.position}`, label: 'Richtige Antwort vorlesen', text: 'Antwort vorlesen', action: 'speak-answer',
+      getText: () => [fb.correctText, fb.explanation].filter(Boolean).map(asSentence).join(' '),
+    }) : null;
+    return speakQuestion || speakAnswer ? h(doc, 'div', { class: 'speak-row' }, speakQuestion, speakAnswer) : null;
   }
 
   function actionBar() {
@@ -282,6 +299,7 @@ export function mountMcExercise(root, config) {
 
   function render() {
     if (destroyed) return;
+    config.speech?.cancel();   // neue Frage/Rückmeldung/Ergebnis → laufende Ausgabe beenden
     const phase = session.phase;
     host.dataset.phase = phase;
     const body = phase === 'done' ? renderResult() : renderQuestion();
@@ -302,6 +320,7 @@ export function mountMcExercise(root, config) {
     get session() { return session; },
     destroy() {
       destroyed = true;
+      config.speech?.cancel();
       doc.removeEventListener('keydown', onKeydown);
       if (previousLive === null) root.removeAttribute('aria-live'); else root.setAttribute('aria-live', previousLive);
       dialog?.remove();

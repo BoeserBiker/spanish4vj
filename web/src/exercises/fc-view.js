@@ -21,6 +21,8 @@
  */
 import '../styles/mc.css';
 import '../styles/fc.css';
+import '../styles/speech.css';
+import { createSpeakButton } from '../speech/speech-ui.js';
 
 /** Kleiner DOM-Helfer. */
 function h(doc, tag, props = {}, ...children) {
@@ -44,6 +46,7 @@ let uid = 0;
  * @param {() => ReturnType<import('./fc-logic.js').createFcSession>} config.createSession  frische Sitzung (auch für „Nochmal“)
  * @param {(info: {result: object, completed: boolean}) => void} [config.onExit]  „Fertig“ bzw. Abbruch bestätigt
  * @param {string} [config.title]
+ * @param {import('../speech/speech.js').Speaker} [config.speech]  optionale Sprachausgabe; ohne (oder ohne Unterstützung) gibt es keinen Vorlesen-Button
  * @returns {{destroy(): void, readonly session: object}}
  */
 export function mountFcExercise(root, config) {
@@ -154,9 +157,14 @@ export function mountFcExercise(root, config) {
       : h(doc, 'div', { class: 'mc-bar' },
         h(doc, 'button', { type: 'button', class: 'mc-btn mc-btn--primary', 'data-action': 'flip-bar', onClick: flip, text: 'Umdrehen' }),
       );
+    const speakBtn = createSpeakButton(doc, config.speech, {
+      key: `${id}-${session.current.itemId}#${session.current.repeats}-${back ? 'b' : 'f'}`,
+      label: `${sideLabel} vorlesen`, text: 'Vorlesen', getText: () => text,
+    });
     return [
       h(doc, 'p', { class: 'fc-meta', 'aria-hidden': 'true', text: `Karte ${Math.min(session.done + 1, session.total)} von ${session.total}` }),
       cardEl,
+      speakBtn ? h(doc, 'div', { class: 'speak-row' }, speakBtn) : null,
       h(doc, 'p', { class: 'fc-keys', 'aria-hidden': 'true', text: back ? 'Tasten: 1 oder ← nicht gewusst · 2 oder → gewusst' : 'Tasten: Leertaste oder Enter dreht die Karte um' }),
       bar,
     ];
@@ -242,6 +250,7 @@ export function mountFcExercise(root, config) {
 
   function render({ flipped = false } = {}) {
     if (destroyed) return;
+    config.speech?.cancel();   // andere Seite/neue Karte/Ergebnis → laufende Ausgabe beenden
     const phase = session.phase;
     host.dataset.phase = phase;
     const cardKey = phase === 'done' ? 'done' : `${session.current.itemId}#${session.current.repeats}`;
@@ -262,6 +271,7 @@ export function mountFcExercise(root, config) {
     get session() { return session; },
     destroy() {
       destroyed = true;
+      config.speech?.cancel();
       doc.removeEventListener('keydown', onKeydown);
       if (previousLive === null) root.removeAttribute('aria-live'); else root.setAttribute('aria-live', previousLive);
       dialog?.remove();

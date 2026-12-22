@@ -25,12 +25,14 @@ import { ProfileNotFoundError, SchemaVersionError, StorageValidationError } from
 import { defaultIdbFactory, openCoreDb, openProfileDb, profileDbName } from './db.js';
 import { deleteDatabase, readTx, requestToPromise, writeTx } from './idb.js';
 import {
-  MIGRATIONS, SCHEMA_VERSION, assertItemId, migrateRecord, newProgressRecord, normalizeDisplayName, validateProgressRecord,
+  DEFAULT_SETTINGS, MIGRATIONS, SCHEMA_VERSION, assertItemId, migrateRecord, newProgressRecord, normalizeDisplayName,
+  validateProgressRecord, validateSettingsPatch,
 } from './schema.js';
 import { MAX_BOX, applyAnswer, isDue } from './srs.js';
 
 const META_SCHEMA_KEY = 'schema';
 const META_ACTIVE_KEY = 'activeProfileId';
+const SETTINGS_KEY = 'prefs';
 const EXERCISE_TYPE_RE = /^[a-z][a-z0-9-]{0,39}$/;
 
 /**
@@ -409,6 +411,42 @@ export async function openProgressStore(options = {}) {
       });
     }
 
+    // ---------- Einstellungen je Profil (Store `settings`) ----------
+
+    /**
+     * Einstellungen dieses Profils; fehlender Datensatz/Felder → Standardwerte (`DEFAULT_SETTINGS`).
+     * @returns {Promise<{speechEnabled: boolean}>}
+     */
+    async function getSettings() {
+      const db = await profileDb(profileId);
+      const key = await codec.key(SETTINGS_KEY, { profileId });
+      const stored = await readTx(db, 'settings', (tx) => requestToPromise(tx.objectStore('settings').get(key)));
+      if (stored === undefined) return { ...DEFAULT_SETTINGS };
+      const record = checkVersion(await codec.decode(stored, ctx('settings')));
+      const out = { ...DEFAULT_SETTINGS };
+      for (const field of Object.keys(DEFAULT_SETTINGS)) {
+        if (typeof record[field] === typeof DEFAULT_SETTINGS[field]) out[field] = record[field];
+      }
+      return out;
+    }
+
+    /**
+     * Ändert einzelne Einstellungen (Rest bleibt). Lesen und Schreiben laufen in der Warteschlange des Profils.
+     * @param {Partial<{speechEnabled: boolean}>} patch
+     * @returns {Promise<{speechEnabled: boolean}>}
+     */
+    function saveSettings(patch) {
+      const changes = validateSettingsPatch(patch);
+      return enqueue(profileId, async () => {
+        const merged = { ...(await getSettings()), ...changes };
+        const db = await profileDb(profileId);
+        const key = await codec.key(SETTINGS_KEY, { profileId });
+        const value = await codec.encode({ schemaVersion: targetVersion, type: 'settings', ...merged, updatedAt: now() }, ctx('settings'));
+        await writeTx(db, 'settings', (tx) => tx.objectStore('settings').put(value, key));
+        return merged;
+      });
+    }
+
     /** @param {{limit?: number}} [opts] neueste zuerst */
     async function listSessions(opts = {}) {
       const db = await profileDb(profileId);
@@ -482,6 +520,7 @@ export async function openProgressStore(options = {}) {
       profileId,
       getProgress, listProgress, putProgress, recordAnswer, resetProgress, listDueItemIds,
       startSession, saveSession, listSessions, getSummary,
+      getSettings, saveSettings,
     });
   }
 

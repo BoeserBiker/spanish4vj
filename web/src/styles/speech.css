@@ -1,0 +1,19 @@
+/* Sprachausgabe: Vorlesen-Buttons in den Übungen und der Schalter in den Einstellungen. Nur Tokens aus tokens.css. */
+
+.speak-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.speak-row:empty { display: none; }
+
+.speak-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-height: 48px; padding: 0 16px; }
+.speak-btn[hidden] { display: none; }
+.speak-btn__icon { font-size: 1.15rem; line-height: 1; }
+/* Läuft gerade: nicht nur Farbe, auch dickerer Rahmen + Text per aria-pressed für Screenreader */
+.speak-btn[aria-pressed='true'] { background: var(--color-azulejo-soft); border: 2.5px solid var(--color-azulejo); }
+
+/* Einstellungen (Startseite) */
+.setting-row { display: flex; align-items: flex-start; gap: 12px; min-height: 48px; padding: 6px 0; cursor: pointer; }
+.setting-row input[type='checkbox'] { flex: none; width: 44px; height: 44px; margin: 0; accent-color: var(--color-terracotta); }
+.setting-row input[type='checkbox']:disabled { cursor: not-allowed; }
+.setting-row__text { display: flex; flex-direction: column; gap: 2px; }
+.setting-row__label { font-weight: 600; }
+.setting-row__hint { color: var(--color-text-secondary); font-size: .9rem; }
+.speech-test { margin-top: 8px; }

@@ -10,6 +10,7 @@
     "test": "node --test tests/",
     "check:offline": "node scripts/check-offline.mjs",
     "check:storage": "node scripts/check-storage.mjs",
+    "check:speech": "node scripts/check-speech.mjs",
     "check:mc": "node scripts/check-mc.mjs",
     "check:fc": "node scripts/check-fc.mjs",
     "check:app": "node scripts/check-app.mjs",

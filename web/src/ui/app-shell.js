@@ -18,10 +18,13 @@ import { EXERCISES, SESSION_SIZE, loadProfileOverview, prepareExercise } from '.
 import { mountFcExercise } from '../exercises/fc-view.js';
 import { mountMcExercise } from '../exercises/mc-view.js';
 import { openProgressStore } from '../storage/progress-store.js';
+import { DEFAULT_SETTINGS } from '../storage/schema.js';
+import { createSpeaker } from '../speech/speech.js';
 import { getUnlockStatus } from '../unlock/unlock.js';
 import { PROFILE_COLORS, h } from './dom.js';
 import { renderHomeScreen } from './home-view.js';
 import { renderProfileScreen } from './profile-view.js';
+import { renderSpeechSettings } from './settings-view.js';
 
 const MOUNT = Object.freeze({ 'multiple-choice': mountMcExercise, flashcards: mountFcExercise });
 
@@ -42,6 +45,7 @@ const EMPTY_OVERVIEW = Object.freeze({
  * @param {number} [deps.sessionSize]
  * @param {() => number} [deps.rng]
  * @param {() => number} [deps.now]
+ * @param {import('../speech/speech.js').Speaker} [deps.speaker]  Sprachausgabe (Tests: Fake); Standard: Browser-`speechSynthesis`
  */
 export async function renderAppShell(root, deps = {}) {
   const doc = root.ownerDocument;
@@ -62,12 +66,24 @@ export async function renderAppShell(root, deps = {}) {
   const unlock = await (deps.getUnlockStatus ?? getUnlockStatus)();
   const content = await (deps.loadContent ?? loadContent)();
   const sessionSize = deps.sessionSize ?? SESSION_SIZE;
+  // Sprachausgabe: ohne Browser-Unterstützung ist das ein „stummer“ Sprecher (supported=false), nie ein Fehler.
+  const speaker = deps.speaker ?? createSpeaker();
   let token = 0; // verwirft veraltete asynchrone Darstellungen (schnelles Hin- und Herwechseln)
 
   function show(element) {
     root.replaceChildren(element);
     element.querySelector('[data-focus="screen"]')?.focus({ preventScroll: false });
     window.scrollTo?.(0, 0);
+  }
+
+  /** Einstellungen des Profils; bei Lesefehler Standardwerte (die Übungen laufen dann ohne Sprachausgabe weiter). */
+  async function settingsOf(profileId) {
+    try {
+      return await store.progress(profileId).getSettings();
+    } catch (error) {
+      console.error('Einstellungen nicht lesbar:', error);
+      return { ...DEFAULT_SETTINGS };
+    }
   }
 
   async function overviewOf(profileId, withLessons) {
@@ -108,9 +124,17 @@ export async function renderAppShell(root, deps = {}) {
     const profile = activeId ? await store.getProfile(activeId) : null;
     if (!profile) { await showProfiles(); return; }
     const overview = (await overviewOf(profile.profileId, true)) ?? EMPTY_OVERVIEW;
+    const settings = await settingsOf(profile.profileId);
     if (mine !== token) return;
+    speaker.cancel();
     show(renderHomeScreen(doc, {
       profile, overview, content, unlock, buildId: APP_BUILD_ID, notice, installHint: !isStandalone(),
+      settingsSection: renderSpeechSettings(doc, {
+        speaker,
+        enabled: settings.speechEnabled,
+        // Gespeichert wird im Profil, das diese Startseite zeigt (nicht im „gerade aktiven“ nach einem Wechsel).
+        onToggle: async (enabled) => { await store.progress(profile.profileId).saveSettings({ speechEnabled: enabled }); },
+      }),
       onStart: (type) => { startExercise(type); },
       onSwitchProfile: () => { showProfiles(); },
     }));
@@ -133,10 +157,14 @@ export async function renderAppShell(root, deps = {}) {
     }
     if (mine !== token) return;
     if (prepared.poolSize === 0) { await showHome({ notice: 'Für diese Übung gibt es noch keine Inhalte.' }); return; }
+    // Sprachausgabe nur, wenn im Profil eingeschaltet und im Browser vorhanden.
+    const speech = speaker.supported && (await settingsOf(profileId)).speechEnabled ? speaker : undefined;
+    if (mine !== token) return;
 
     root.replaceChildren();
     const handle = MOUNT[type](root, {
       title: EXERCISES[type].label,
+      speech,
       createSession: prepared.createSession,
       onExit: async ({ result }) => {
         try { await handle.session.settled?.(); } catch { /* Fehler stehen in result.saveErrors */ }
