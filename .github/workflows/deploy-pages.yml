@@ -15,7 +15,12 @@ permissions:
   contents: read
 
 jobs:
+  # Blockierender Klartext-Check: ohne grünen Guard kein Build und kein Deploy.
+  plaintext-guard:
+    uses: ./.github/workflows/plaintext-guard.yml
+
   build:
+    needs: plaintext-guard
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Ein neuer Push auf denselben Branch/PR macht laufende Builds überflüssig.
@@ -44,9 +49,13 @@ jobs:
       - name: Run automated tests
         run: npm test
         working-directory: web
-      # Platzhalter für den Klartext-Check aus Task t_7926c8ea (wird dort ergänzt).
+      # Der Klartext-Check auf das Repo läuft vorher im Job plaintext-guard (needs).
       - name: Build PWA
         run: npm run build
+        working-directory: web
+      # Commit-Schutz P2/P3/P4/P9 auf die Build-Ausgabe: dist/data/ darf nur Container + Manifest enthalten.
+      - name: Plaintext guard on build output
+        run: node ../scripts/plaintext-guard.mjs --dir dist
         working-directory: web
       - name: Check build output
         working-directory: web

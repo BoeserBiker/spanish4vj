@@ -17,6 +17,25 @@ web/dist/
 /daten/
 /export/
 
+/rohdaten/
+/raw/
+*.roh.*
+
+# Typische Rohdaten-/Tabellenformate (Vokabellisten, Anki, Datenbanken).
+# Der Klartext-Guard (Regel P1) blockiert sie zusätzlich auch bei `git add -f`.
+*.csv
+*.tsv
+*.xlsx
+*.xlsm
+*.xls
+*.ods
+*.numbers
+*.apkg
+*.anki2
+*.sqlite
+*.sqlite3
+*.db
+
 # Secrets
 .env
 .env.*
@@ -31,3 +50,10 @@ web/public/data/*
 !web/public/data/.gitkeep
 !web/public/data/*.s4vj
 !web/public/data/manifest.json
+
+# Sicherheitsnetz Test-Fixtures: nur synthetische, verschlüsselte Container + Manifest
+web/tests/fixtures/**
+!web/tests/fixtures/**/
+!web/tests/fixtures/**/*.s4vj
+!web/tests/fixtures/**/manifest.json
+!web/tests/fixtures/**/.gitkeep

@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tests/"
+    "test": "node --test tests/",
+    "guard": "node ../scripts/plaintext-guard.mjs --tracked",
+    "guard:history": "node ../scripts/plaintext-guard.mjs --commits HEAD",
+    "prepare": "git -C .. config core.hooksPath .githooks || echo 'Hinweis: Git-Hooks nicht aktiviert (kein Git-Repo?)'"
   },
   "devDependencies": {
     "vite": "^7.0.0"

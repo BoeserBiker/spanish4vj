@@ -1,0 +1,11 @@
+#!/bin/sh
+# Klartext-Guard (pre-commit): prüft den Index, nicht das Arbeitsverzeichnis.
+# Aktivierung: git config core.hooksPath .githooks  (macht `npm ci` in web/ automatisch)
+# Fail closed: fehlt Node oder stürzt der Guard ab, wird der Commit abgelehnt.
+set -u
+root=$(git rev-parse --show-toplevel) || exit 1
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: 'node' nicht gefunden – Commit blockiert (Klartext-Guard kann nicht laufen)." >&2
+  exit 1
+fi
+exec node "$root/scripts/plaintext-guard.mjs" --staged
