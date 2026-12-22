@@ -5,10 +5,19 @@ import { showUpdateBanner } from './ui/update-banner.js';
 
 const root = document.getElementById('app');
 
-renderAppShell(root).catch((error) => {
-  console.error(error);
-  root.textContent = 'Fehler beim Start der App.';
-});
+// Nur Entwicklung: Multiple-Choice-Demo mit synthetischen Fragen (/?demo=mc). Im Produktions-Build
+// ist `import.meta.env.DEV` false, der Zweig samt Demo-Modul wird entfernt.
+if (import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === 'mc') {
+  import('./exercises/mc-demo.js').then(({ mountMcDemo }) => {
+    const seed = new URLSearchParams(location.search).get('seed');
+    window.__mcDemo = mountMcDemo(root, { seed: seed === null ? undefined : Number(seed) });
+  });
+} else {
+  renderAppShell(root).catch((error) => {
+    console.error(error);
+    root.textContent = 'Fehler beim Start der App.';
+  });
+}
 
 // Service Worker nur im Produktions-Build (dist/sw.js entsteht erst beim `vite build`).
 // BASE_URL = S4VJ_BASE, z. B. '/spanish4vj/' auf GitHub Pages → Skript und Scope unter dem Unterpfad.

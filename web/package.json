@@ -10,6 +10,7 @@
     "test": "node --test tests/",
     "check:offline": "node scripts/check-offline.mjs",
     "check:storage": "node scripts/check-storage.mjs",
+    "check:mc": "node scripts/check-mc.mjs",
     "guard": "node ../scripts/plaintext-guard.mjs --tracked",
     "guard:history": "node ../scripts/plaintext-guard.mjs --commits HEAD",
     "prepare": "git -C .. config core.hooksPath .githooks || echo 'Hinweis: Git-Hooks nicht aktiviert (kein Git-Repo?)'"

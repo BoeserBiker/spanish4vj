@@ -135,6 +135,7 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     ├── scripts/
     │   ├── check-pwa.mjs    Manifest-/Installierbarkeits-Check per headless Chrome
     │   ├── check-offline.mjs  Offline-/Update-E2E per headless Chrome
+    │   ├── check-mc.mjs     Multiple-Choice-E2E (mobil/Touch/Tastatur) per headless Chrome
     │   └── check-storage.mjs  Fortschrittsspeicher-E2E (echte IndexedDB + Reload) per headless Chrome
     ├── src/
     │   ├── main.js          Einstieg, rendert die App-Shell, registriert den Service Worker
@@ -143,6 +144,7 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     │   ├── unlock/          Freischaltung des Inhaltspakets – Schnittstelle
     │   ├── profiles/        Profile – Krypto-Lebenszyklus (Schnittstelle)
     │   ├── storage/         IndexedDB (db.js, idb.js), Fortschrittsspeicher (progress-store.js, schema.js, srs.js)
+    │   ├── exercises/       Multiple Choice: mc-logic.js (Logik), mc-view.js (UI), mc-demo.js (nur Dev)
     │   ├── crypto/          bewusst leer (eigener Task, siehe README darin)
     │   ├── ui/              App-Shell (Platzhalter für SCR-01/SCR-02), update-banner.js
     │   └── styles/          tokens.css (Design-Tokens 1:1 aus design-konzept §8), app.css
@@ -217,6 +219,58 @@ Weitere Funktionen: `listProfiles`, `getProfile`, `renameProfile`, `getActivePro
 
 Prüfen: `npm test` (Unit-Tests mit `fake-indexeddb`) und `npm run check:storage`
 (echter headless Chrome: zwei Profile, echter Seiten-Reload, Löschen).
+
+## Übungstyp Multiple Choice
+
+Code in `web/src/exercises/`, Styles in `web/src/styles/mc.css`. Logik und Oberfläche sind getrennt.
+
+| Datei | Aufgabe |
+|---|---|
+| `mc-logic.js` | **Ohne DOM/IndexedDB.** `extractMcItems(lektionen)` (Lektionsschema → Items, ungültige Einträge werden mit Ort+Grund gemeldet, nie mit Inhalt), `selectItems` (fällige zuerst, `count`, `lessonIds`), `prepareQuestion`/`shuffle` (Optionen mischen, `correctIndex` wandert mit), `createMcSession` (Sitzung + Auswertung), `seededRng` (für Tests) |
+| `mc-view.js` | `mountMcExercise(root, { createSession, onExit, title })` – zeigt eine Sitzung, enthält keine Wertung |
+| `mc-demo.js` | nur Entwicklung: synthetische Platzhalterfragen (`npm run dev` → `/?demo=mc`, optional `&seed=1`); nicht im Produktions-Build |
+
+**Schmale Schnittstelle zum Fortschritt** („Recorder“, wird an `createMcSession({ recorder })` übergeben):
+
+```js
+{ recordResult(itemId, correct),   // Pflicht – pro Antwort genau einmal
+  finish() }                       // optional – am Sitzungsende/Abbruch genau einmal, NACH den Antworten
+```
+
+Der Handle `profile.startSession('multiple-choice')` des Fortschrittsspeichers erfüllt das bereits.
+Anbindung (macht der Folge-Task „Übungen mit Fortschritt je Profil verbinden“):
+
+```js
+const progress = (await store.active());                              // Profil-Handle
+const { items } = extractMcItems(lektionen);                          // Lektionen kommen aus unlock.readContainer()
+const dueItemIds = await progress.listDueItemIds({ itemIds: items.map((i) => i.itemId) });
+mountMcExercise(root, {
+  createSession: () => createMcSession({ items, dueItemIds, count: 10, recorder: progress.startSession('multiple-choice') }),
+  onExit: ({ result, completed }) => { /* zurück zum Lernpfad */ },
+});
+```
+
+Verhalten: Optionen und Fragen werden gemischt. Eine Antwort wählen → *Prüfen* → sofortiges Feedback
+(richtig/falsch, richtige Lösung, Erklärung nur wenn der Inhalt eine hat), *Weiter*. *Ich weiß es nicht*
+zählt als falsch. Am Ende die Ergebnisübersicht (richtig/falsch/offen, Quote, Liste der Fehler mit Lösung).
+Fehler des Recorders (z. B. IndexedDB) blockieren die Übung nie; die Übersicht zeigt dann einen Hinweis
+und `result.saveErrors` enthält die Meldungen. Ein Abbruch (× oder Esc, mit Rückfrage) meldet die bereits
+beantworteten Fragen und beendet die Sitzung normal – bereits gespeicherte Antworten bleiben erhalten.
+
+**Bedienung/Barrierefreiheit:** Tippen oder Tasten `1`–`4` wählen, `Enter` prüft/geht weiter, `Esc` fragt
+nach dem Beenden, Pfeiltasten wechseln in der Radiogruppe. Frage = `<fieldset>` mit nativen Radio-Buttons.
+Fokus: neue Frage → Fragetext, nach dem Prüfen → *Weiter* (beschreibt das Feedback per `aria-describedby`),
+Ergebnis → Überschrift. Status nie nur per Farbe (Symbol + Text). Fortschritt als `role="progressbar"`.
+Touch-Ziele ≥ 44 px (Optionen 56 px, Buttons 48 px), Aktionsleiste unten im Daumenbereich mit Safe-Area,
+`prefers-reduced-motion` wird beachtet. Inhalte werden nur per `textContent` eingefügt.
+
+Prüfen: `npm test` (`tests/mc-logic.test.js`, inkl. Integration gegen den echten Fortschrittsspeicher mit
+`fake-indexeddb`) und `npm run check:mc` (headless Chrome, mobil emuliert 390×844 + Touch, 360×640 und
+Desktop; komplette Sitzung per Touch und per Tastatur, Fokus, ARIA, Zielgrößen, Überlauf, Abbruch-Dialog;
+`--shots <Ordner>` legt Screenshots ab).
+
+**Noch nicht enthalten:** Wiederholungsrunde für Fehler (`SCR-05c`), Anzeige im App-Shell/Lernpfad (wartet auf
+Freischaltung/Inhalte und die Profilauswahl), Lektionsabschluss mit Stempel (`SCR-06`).
 
 ## Entwicklungsablauf
 
