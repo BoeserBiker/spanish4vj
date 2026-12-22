@@ -136,9 +136,13 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     │   ├── check-pwa.mjs    Manifest-/Installierbarkeits-Check per headless Chrome
     │   ├── check-offline.mjs  Offline-/Update-E2E per headless Chrome
     │   ├── check-mc.mjs     Multiple-Choice-E2E (mobil/Touch/Tastatur) per headless Chrome
+    │   ├── check-fc.mjs     Karteikarten-E2E per headless Chrome
+    │   ├── check-app.mjs    App-E2E: Profile, Übungen, Lernstand je Profil (echte IndexedDB + Reload)
     │   └── check-storage.mjs  Fortschrittsspeicher-E2E (echte IndexedDB + Reload) per headless Chrome
     ├── src/
-    │   ├── main.js          Einstieg, rendert die App-Shell, registriert den Service Worker
+    │   ├── main.js          Einstieg: startet die App-Shell (Dev-Zweige für Demos)
+    │   ├── app/             learning.js (Lernlogik ohne DOM), content.js (Inhaltsquelle, produktiv noch „gesperrt“)
+    │   ├── dev/             NUR Entwicklung: demo-content.js, dev-demos.js (nicht im Build)
     │   ├── sw/              service-worker.js (SW-Quelltext), register.js (Registrierung/Update)
     │   ├── core/            config.js (Build-ID, Schema-Bereich, D-06-Schalter), errors.js
     │   ├── unlock/          Freischaltung des Inhaltspakets – Schnittstelle
@@ -147,7 +151,7 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     │   ├── exercises/       Multiple Choice: mc-logic.js (Logik), mc-view.js (UI), mc-demo.js (nur Dev)
     │   │                    Karteikarten:     fc-logic.js (Logik), fc-view.js (UI), fc-demo.js (nur Dev)
     │   ├── crypto/          bewusst leer (eigener Task, siehe README darin)
-    │   ├── ui/              App-Shell (Platzhalter für SCR-01/SCR-02), update-banner.js
+    │   ├── ui/              App-Shell, Profilauswahl, Startseite (profile-view.js, home-view.js, dom.js), update-banner.js
     │   └── styles/          tokens.css (Design-Tokens 1:1 aus design-konzept §8), app.css
     └── tests/               node:test – Manifest/Icons/HTML, Modul-Schnittstellen, Klartext-Guard
         └── helpers/         s4vj-dummy.js: erzeugt synthetische S4VJ-Container für Tests
@@ -270,8 +274,8 @@ Prüfen: `npm test` (`tests/mc-logic.test.js`, inkl. Integration gegen den echte
 Desktop; komplette Sitzung per Touch und per Tastatur, Fokus, ARIA, Zielgrößen, Überlauf, Abbruch-Dialog;
 `--shots <Ordner>` legt Screenshots ab).
 
-**Noch nicht enthalten:** Wiederholungsrunde für Fehler (`SCR-05c`), Anzeige im App-Shell/Lernpfad (wartet auf
-Freischaltung/Inhalte und die Profilauswahl), Lektionsabschluss mit Stempel (`SCR-06`).
+**Noch nicht enthalten:** Wiederholungsrunde für Fehler (`SCR-05c`), Lektionsabschluss mit Stempel (`SCR-06`).
+Die Übung ist über die App-Shell erreichbar, siehe „Profile, Lernstand und Übungen in der App“.
 
 ## Übungstyp Karteikarten
 
@@ -333,8 +337,54 @@ Prüfen: `npm test` (`tests/fc-logic.test.js`, inkl. Integration gegen den echte
 komplette Sitzung per Touch und per Tastatur, Wiederholungsgrenze, Fokus, ARIA, Zielgrößen, Überlauf, Abbruch-Dialog;
 `--shots <Ordner>` legt Screenshots ab).
 
-**Noch nicht enthalten:** Anzeige im App-Shell/Lernpfad (wartet auf Freischaltung/Inhalte und die Profilauswahl),
-Rückwärts-Richtung (Rückseite → Vorderseite abfragen), Lektionsabschluss mit Stempel (`SCR-06`).
+**Noch nicht enthalten:** Rückwärts-Richtung (Rückseite → Vorderseite abfragen), Lektionsabschluss mit Stempel
+(`SCR-06`). Die Übung ist über die App-Shell erreichbar, siehe „Profile, Lernstand und Übungen in der App“.
+
+## Profile, Lernstand und Übungen in der App
+
+Die App-Shell (`web/src/ui/app-shell.js`) verbindet Profilauswahl, Fortschrittsspeicher und beide Übungstypen.
+
+```
+Start ─ kein aktives Profil ─► Profilauswahl („Willkommen“ / „Wer lernt?“) ─ wählen oder anlegen ─┐
+      └ aktives Profil ───────► Startseite: Lernstand + Übungen ◄────────────────────────────────┘
+                                   │ Multiple Choice / Karteikarten
+                                   ▼
+                  Übung ── recordResult(itemId, correct) ──► Speicher DIESES Profils ── „Fertig“ ──► Startseite
+```
+
+| Datei | Aufgabe |
+|---|---|
+| `src/app/learning.js` | **Ohne DOM.** `prepareExercise({type, profile, lessons, count, …})` → `{createSession, poolSize, dueCount, newCount, problems}`: holt Fragen/Karten, wählt fällige und neue zuerst, schreibt jede Antwort über `profile.startSession(type)` ins Profil. `loadProfileOverview(profile)` → Quote, geübt, gelernt, fällig (+ je Übungstyp fällig/neu). `rankDueItems` |
+| `src/app/content.js` | `loadContent()` → `{state: 'ready'\|'locked'\|'unavailable', lessons}`. **Produktiv noch „gesperrt“**: `unlock.readContainer()` und das Container-Layout fehlen; es werden keine Inhalte erfunden, die Übungen bleiben deaktiviert (Hinweis auf der Startseite) |
+| `src/ui/app-shell.js` | Ablaufsteuerung, Router, bindet die Übungs-Views ein |
+| `src/ui/profile-view.js` | Profilauswahl: wechseln, anlegen (Name, Farbe), löschen (mit Bestätigung); je Profil eine Statistikzeile |
+| `src/ui/home-view.js` | Startseite: aktives Profil + „wechseln“, Fortschrittsanzeige, Übungsliste („3 fällig · 2 neu“) |
+| `src/dev/` | **Nur Entwicklung** (`import.meta.env.DEV`, nicht im Build): `demo-content.js` (synthetische Lektionen), `dev-demos.js` (`/?demo=mc`, `/?demo=fc`) |
+
+**Zuordnung der Ergebnisse:** Beim Start einer Übung wird ein Handle `store.progress(profileId)` an das *dann
+aktive* Profil gebunden. Alle Antworten der Sitzung gehen über dieses Handle; ein späterer Wechsel des aktiven
+Profils (z. B. in einem zweiten Tab) ändert daran nichts. Ein Wechsel ist in der App nur auf der Startseite/Profilauswahl möglich, nicht mitten in einer Übung.
+
+**Fortschrittsanzeige (je Profil):** *Quote richtig* = richtige / alle Antworten beider Übungstypen; *Geübt* = Items mit
+mindestens einer Antwort; *Gelernt* = Items ab Leitner-Box 3 (`LEARNED_MIN_BOX` in `learning.js`, Entscheidung dieses
+Tasks, leicht änderbar); *Fällig* = geübte Items, deren Wiederholung ansteht. Je Übung zusätzlich „fällig“ und „neu“
+(noch nie geübt) bezogen auf die geladenen Inhalte.
+
+**Kartenauswahl mit Fortschritt:** Pro Sitzung `SESSION_SIZE` = 10 Items. Reihenfolge der Priorität: bereits geübte,
+fällige Items (am längsten überfällig zuerst), dann nie geübte, dann nicht fällige als Auffüllung. Nach „Nochmal üben“
+gilt der Stand nach der vorigen Sitzung.
+
+**Entwicklung mit Demo-Inhalten:** `npm run dev` → `http://localhost:5173/?content=demo` (optional `&seed=1&count=3`)
+startet die komplette App mit synthetischen Lektionen. Ohne `?content=demo` sieht man das Produktionsverhalten
+(Inhalte gesperrt).
+
+Prüfen: `npm test` (`tests/learning.test.js`: echter Fortschrittsspeicher mit `fake-indexeddb`, echte Sitzungslogik
+beider Übungstypen, zwei Profile, Auswahl, Quote/gelernt/fällig) und `npm run check:app` (**Ende-zu-Ende**, headless
+Chrome, mobil 390×844 mit Touch, echte IndexedDB, echte Reloads; `--shots <Ordner>` legt Screenshots ab). Der Check
+durchläuft: erstes Profil anlegen → Multiple Choice → Karteikarten → Lernstand → zweites Profil mit leerem Lernstand →
+Karteikarten im zweiten Profil → Wechsel hin und zurück (jeweils eigener Lernstand) → Reload → Auswahl bevorzugt
+Fälliges → Abbruch speichert → Profil löschen (aktiv / nicht aktiv) → gesperrter Zustand. Ob Ergebnisse im richtigen
+Profil landen, wird direkt in den IndexedDB-Datenbanken der Profile geprüft, nicht nur über die Anzeige.
 
 ## Entwicklungsablauf
 
@@ -512,3 +562,11 @@ Nach dem Build wird geprüft, dass `dist/index.html` und `dist/manifest.webmanif
     (D-02/D-03/D-04, Profil-Passphrase D-07) im Klartext in die lokale IndexedDB.
 13. **SRS (D-12):** Standard ist Leitner (5 Boxen, 1/2/4/8/16 Tage). Andere Intervalle oder
     SM-2/FSRS sind nur `srs.js` + eine Migration.
+14. **Inhaltsquelle:** `content.readLessons()` ist ein Platzhalter, bis `unlock.readContainer()` und das
+    Container-Layout (welche Container-IDs, welches JSON) feststehen. Bis dahin sind die Übungen in der
+    Produktions-App deaktiviert; getestet wird mit synthetischen Dev-Lektionen (`?content=demo`).
+15. **Profile ohne Passphrase:** Profilwechsel in der UI ist derzeit ungeschützt (jeder am Gerät kann beide
+    Profile öffnen). Passphrase/Entsperren (D-07) kommt mit der Krypto-Schicht; die Profilauswahl ist dafür
+    der Einstiegspunkt. Auch „Profil löschen“ verlangt bisher nur eine Bestätigung, nicht die Passphrase.
+16. **„Gelernt“:** Als gelernt zählt ein Item ab Leitner-Box 3 (`LEARNED_MIN_BOX`). Passt das zur gewünschten
+    Anzeige (z. B. erst ab Box 4/5)? Eine Zahl in `learning.js`.

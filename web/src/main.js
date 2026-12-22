@@ -4,26 +4,29 @@ import { registerServiceWorker } from './sw/register.js';
 import { showUpdateBanner } from './ui/update-banner.js';
 
 const root = document.getElementById('app');
+const params = new URLSearchParams(location.search);
 
-// Nur Entwicklung: Multiple-Choice-Demo mit synthetischen Fragen (/?demo=mc). Im Produktions-Build
-// ist `import.meta.env.DEV` false, der Zweig samt Demo-Modul wird entfernt.
-if (import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === 'mc') {
-  import('./exercises/mc-demo.js').then(({ mountMcDemo }) => {
-    const seed = new URLSearchParams(location.search).get('seed');
-    window.__mcDemo = mountMcDemo(root, { seed: seed === null ? undefined : Number(seed) });
-  });
-} else if (import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === 'fc') {
-  // Nur Entwicklung: Karteikarten-Demo mit synthetischen Karten (/?demo=fc, optional &seed=1&gap=1&maxRepeats=3).
-  import('./exercises/fc-demo.js').then(({ mountFcDemo }) => {
-    const params = new URLSearchParams(location.search);
-    const num = (key) => (params.get(key) === null ? undefined : Number(params.get(key)));
-    window.__fcDemo = mountFcDemo(root, { seed: num('seed'), gap: num('gap'), maxRepeats: num('maxRepeats') });
-  });
-} else {
-  renderAppShell(root).catch((error) => {
+/** Startet die App-Shell (Profilauswahl → Lernstand → Übungen). */
+function startApp(deps = {}) {
+  renderAppShell(root, deps).catch((error) => {
     console.error(error);
     root.textContent = 'Fehler beim Start der App.';
   });
+}
+
+// Nur Entwicklung (`import.meta.env.DEV`; im Produktions-Build entfallen diese Zweige samt Modulen):
+//  - /?demo=mc bzw. /?demo=fc   einzelne Übung mit synthetischen Inhalten, ohne Profil
+//  - /?content=demo             komplette App mit synthetischen Lektionen (optional &seed=1&count=3)
+if (import.meta.env.DEV && ['mc', 'fc'].includes(params.get('demo'))) {
+  import('./dev/dev-demos.js').then(({ mountDevDemo }) => mountDevDemo(root, params));
+} else if (import.meta.env.DEV && params.get('content') === 'demo') {
+  Promise.all([import('./dev/demo-content.js'), import('./exercises/mc-logic.js')]).then(([{ loadDemoContent }, { seededRng }]) => {
+    const num = (key) => (params.get(key) === null ? undefined : Number(params.get(key)));
+    const seed = num('seed');
+    startApp({ loadContent: loadDemoContent, sessionSize: num('count'), rng: seed === undefined ? undefined : seededRng(seed) });
+  });
+} else {
+  startApp();
 }
 
 // Service Worker nur im Produktions-Build (dist/sw.js entsteht erst beim `vite build`).

@@ -1,37 +1,154 @@
 /**
- * Minimale App-Shell: zeigt den Startzustand (Freischaltung → Profilauswahl).
- * Die echten Screens (SCR-01 … SCR-08, siehe design/wireframes/) folgen in eigenen Tasks.
+ * App-Shell: verbindet Profilauswahl, Fortschrittsspeicher und Übungen.
+ *
+ *   Start → (kein aktives Profil) Profilauswahl ─ wählen/anlegen ─┐
+ *        → (aktives Profil)      Startseite: Lernstand + Übungen ◄┘
+ *                                   │ Übung starten (Multiple Choice / Karteikarten)
+ *                                   ▼
+ *                       Übung (Ergebnisse → recordResult → Speicher DIESES Profils) → zurück zur Startseite
+ *
+ * Alle Abhängigkeiten sind austauschbar (`deps`), damit Tests/Dev-Modi eigene Inhalte, Zufall und
+ * Sitzungsgröße einsetzen können. Standard: echter Fortschrittsspeicher (IndexedDB) und die echte
+ * Inhaltsquelle (`app/content.js`, bis zur Freischaltung „gesperrt“).
  */
-import { getUnlockStatus } from '../unlock/unlock.js';
-import { listProfiles } from '../profiles/profiles.js';
+import '../styles/shell.css';
 import { APP_BUILD_ID } from '../core/config.js';
+import { loadContent } from '../app/content.js';
+import { EXERCISES, SESSION_SIZE, loadProfileOverview, prepareExercise } from '../app/learning.js';
+import { mountFcExercise } from '../exercises/fc-view.js';
+import { mountMcExercise } from '../exercises/mc-view.js';
+import { openProgressStore } from '../storage/progress-store.js';
+import { getUnlockStatus } from '../unlock/unlock.js';
+import { PROFILE_COLORS, h } from './dom.js';
+import { renderHomeScreen } from './home-view.js';
+import { renderProfileScreen } from './profile-view.js';
+
+const MOUNT = Object.freeze({ 'multiple-choice': mountMcExercise, flashcards: mountFcExercise });
 
 function isStandalone() {
   return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
 }
 
-/** @param {HTMLElement} root */
-export async function renderAppShell(root) {
-  const status = await getUnlockStatus();
-  const profiles = await listProfiles();
-  const installHint = isStandalone()
-    ? ''
-    : '<div class="banner" role="note">Tipp: Für dauerhaften Offline-Betrieb die App zum Home-Bildschirm hinzufügen.</div>';
+const EMPTY_OVERVIEW = Object.freeze({
+  answered: 0, accuracy: null, itemsPracticed: 0, learned: 0, dueCount: 0, correctTotal: 0, wrongTotal: 0, sessionsCount: 0, exercises: {},
+});
 
-  root.innerHTML = `
-    <main class="shell">
-      <h1>Spanish 4 VJ</h1>
-      <p class="sub">Grundgerüst – noch ohne Inhalte.</p>
-      ${installHint}
-      <section class="card" aria-labelledby="h-unlock">
-        <h2 id="h-unlock">Freischaltung</h2>
-        <p>Status: <strong>${status.unlocked ? 'freigeschaltet' : 'nicht freigeschaltet'}</strong></p>
-        <button type="button" disabled>Freischalten (folgt)</button>
-      </section>
-      <section class="card" aria-labelledby="h-profiles">
-        <h2 id="h-profiles">Profilauswahl</h2>
-        <p>${profiles.length ? `${profiles.length} Profil(e)` : 'Noch keine Profile angelegt.'}</p>
-      </section>
-      <p class="status">Build: ${APP_BUILD_ID} · Paket: ${status.state}</p>
-    </main>`;
+/**
+ * @param {HTMLElement} root
+ * @param {object} [deps]
+ * @param {Awaited<ReturnType<typeof openProgressStore>>} [deps.store]
+ * @param {() => Promise<import('../app/content.js').ContentResult>} [deps.loadContent]
+ * @param {() => Promise<{unlocked: boolean, state: string}>} [deps.getUnlockStatus]
+ * @param {number} [deps.sessionSize]
+ * @param {() => number} [deps.rng]
+ * @param {() => number} [deps.now]
+ */
+export async function renderAppShell(root, deps = {}) {
+  const doc = root.ownerDocument;
+  // Die Shell steuert Ansagen selbst über Fokus auf die Überschrift (kein Vorlesen des ganzen #app).
+  root.setAttribute('aria-live', 'off');
+
+  let store;
+  try {
+    store = deps.store ?? await openProgressStore();
+  } catch (error) {
+    console.error(error);
+    root.replaceChildren(h(doc, 'main', { class: 'shell', 'data-screen': 'fatal' },
+      h(doc, 'h1', { tabindex: '-1', text: 'Spanish 4 VJ' }),
+      h(doc, 'p', { class: 'msg msg--error', role: 'alert', text: 'Der Lernstand kann auf diesem Gerät nicht gespeichert werden (lokaler Speicher nicht verfügbar). Bitte die App nicht im privaten Modus öffnen.' })));
+    return null;
+  }
+
+  const unlock = await (deps.getUnlockStatus ?? getUnlockStatus)();
+  const content = await (deps.loadContent ?? loadContent)();
+  const sessionSize = deps.sessionSize ?? SESSION_SIZE;
+  let token = 0; // verwirft veraltete asynchrone Darstellungen (schnelles Hin- und Herwechseln)
+
+  function show(element) {
+    root.replaceChildren(element);
+    element.querySelector('[data-focus="screen"]')?.focus({ preventScroll: false });
+    window.scrollTo?.(0, 0);
+  }
+
+  async function overviewOf(profileId, withLessons) {
+    try {
+      return await loadProfileOverview(store.progress(profileId), { lessons: withLessons ? content.lessons : undefined, at: deps.now?.() });
+    } catch (error) {
+      console.error('Lernstand nicht lesbar:', error);
+      return null;
+    }
+  }
+
+  async function showProfiles() {
+    const mine = ++token;
+    const profiles = await store.listProfiles();
+    const activeId = await store.getActiveProfileId();
+    const entries = [];
+    for (const profile of profiles) entries.push({ profile, overview: await overviewOf(profile.profileId, false) });
+    if (mine !== token) return;
+    const activeExists = profiles.some((p) => p.profileId === activeId);
+    show(renderProfileScreen(doc, {
+      entries,
+      activeId: activeExists ? activeId : null,
+      canCancel: activeExists,
+      onSelect: async (profileId) => { await store.switchProfile(profileId); await showHome(); },
+      onCreate: async ({ displayName, color }) => {
+        const created = await store.createProfile({ displayName, color: PROFILE_COLORS.some((c) => c.id === color) ? color : undefined });
+        await store.switchProfile(created.profileId);
+        await showHome();
+      },
+      onDelete: async (profileId) => { await store.deleteProfile(profileId); await showProfiles(); },
+      onCancel: () => { showHome(); },
+    }));
+  }
+
+  async function showHome({ notice } = {}) {
+    const mine = ++token;
+    const activeId = await store.getActiveProfileId();
+    const profile = activeId ? await store.getProfile(activeId) : null;
+    if (!profile) { await showProfiles(); return; }
+    const overview = (await overviewOf(profile.profileId, true)) ?? EMPTY_OVERVIEW;
+    if (mine !== token) return;
+    show(renderHomeScreen(doc, {
+      profile, overview, content, unlock, buildId: APP_BUILD_ID, notice, installHint: !isStandalone(),
+      onStart: (type) => { startExercise(type); },
+      onSwitchProfile: () => { showProfiles(); },
+    }));
+  }
+
+  async function startExercise(type) {
+    const mine = ++token;
+    // Das Handle wird JETZT an das aktive Profil gebunden: Alle Antworten dieser Sitzung gehen in dieses Profil.
+    const profileId = await store.getActiveProfileId();
+    if (!profileId) { await showProfiles(); return; }
+    let prepared;
+    try {
+      prepared = await prepareExercise({
+        type, profile: store.progress(profileId), lessons: content.lessons, count: sessionSize, rng: deps.rng, now: deps.now,
+      });
+    } catch (error) {
+      console.error(error);
+      await showHome({ notice: 'Die Übung konnte nicht gestartet werden.' });
+      return;
+    }
+    if (mine !== token) return;
+    if (prepared.poolSize === 0) { await showHome({ notice: 'Für diese Übung gibt es noch keine Inhalte.' }); return; }
+
+    root.replaceChildren();
+    const handle = MOUNT[type](root, {
+      title: EXERCISES[type].label,
+      createSession: prepared.createSession,
+      onExit: async ({ result }) => {
+        try { await handle.session.settled?.(); } catch { /* Fehler stehen in result.saveErrors */ }
+        handle.destroy();
+        const notices = [];
+        if (result.saveErrors?.length) notices.push('Nicht alle Ergebnisse konnten gespeichert werden.');
+        if (prepared.problems.length) notices.push(`${prepared.problems.length} ungültige Einträge wurden übersprungen.`);
+        await showHome({ notice: notices.join(' ') || undefined });
+      },
+    });
+  }
+
+  await showHome();
+  return Object.freeze({ store, showHome, showProfiles, startExercise });
 }
