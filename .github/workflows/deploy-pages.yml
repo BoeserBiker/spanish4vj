@@ -46,6 +46,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
         working-directory: web
+      - name: Diagnose checkout
+        run: |
+          pwd
+          ls -la
+          ls -la web || echo "web fehlt"
+          ls -la web/tests || echo "web/tests fehlt"
+          git ls-files web/tests | wc -l
+          git check-ignore -v web/tests || echo "nicht ignoriert"
       - name: Run automated tests
         run: npm test
         working-directory: web
