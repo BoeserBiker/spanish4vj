@@ -4,10 +4,16 @@ Private Spanisch-Lern-App (PWA) für zwei Personen mit getrennten Lernständen. 
 öffentlich über GitHub Pages. Die Lerninhalte liegen dort **nur verschlüsselt** und werden in der
 App einmalig mit einer gemeinsamen Passphrase freigeschaltet.
 
-> **Stand:** lauffähiges Grundgerüst. Enthalten sind Manifest, Icons (Platzhalter), Design-Tokens
-> und die Schnittstellen für Freischaltung, Profile und Speicher. Funktionen sind noch nicht
-> implementiert und werfen `NotImplementedError`. Das Repo enthält **keine** Inhalte und **keine**
-> Rohdaten.
+> **Stand:** `eb2f2f5` (Branch `container-unlock`, Arbeitsbaum sauber), 2026-12-23.
+> Laufend: PWA mit Manifest, Service Worker (Offline, Update), Profil- und Lernstands-Speicher
+> (`storage/progress-store.js`), Übungen (MC/Karteikarten), Export/Import mit Prüfsummen, Vorlesen
+> sowie Laden und Freischaltung verschlüsselter Inhalte.
+> Automatische Prüfungen am Stand: 19/19 (Inhalte), 48/48 (Export/Import), 17/17 (Offline/Update) —
+> headless Chrome auf dem Desktop, kein iPhone.
+> Nicht enthalten: das verschlüsselte Inhaltspaket, die Veröffentlichung über GitHub Pages und der
+> Krypto-Lebenszyklus (Lock, Passphrase ändern, Profil löschen). `web/src/profiles/profiles.js` ist
+> ein Platzhalter-Modul und nicht Teil des Laufwegs.
+> Das Repo enthält **keine** Inhalte und **keine** Rohdaten.
 
 ## Schnellstart
 
