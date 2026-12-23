@@ -40,25 +40,15 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install dependencies
         run: npm ci
         working-directory: web
-      - name: Diagnose checkout
-        run: |
-          pwd
-          ls -la
-          ls -la web || echo "web fehlt"
-          ls -la web/tests || echo "web/tests fehlt"
-          git ls-files web/tests | wc -l
-          git check-ignore -v web/tests || echo "nicht ignoriert"
       - name: Run automated tests
-        run: |
-          pwd
-          ls -la web/tests
-          node --test web/tests/
+        run: npm test
+        working-directory: web
       # Der Klartext-Check auf das Repo läuft vorher im Job plaintext-guard (needs).
       - name: Build PWA
         run: npm run build
