@@ -55,8 +55,10 @@ jobs:
           git ls-files web/tests | wc -l
           git check-ignore -v web/tests || echo "nicht ignoriert"
       - name: Run automated tests
-        run: npm test
-        working-directory: web
+        run: |
+          pwd
+          ls -la web/tests
+          node --test web/tests/
       # Der Klartext-Check auf das Repo läuft vorher im Job plaintext-guard (needs).
       - name: Build PWA
         run: npm run build
