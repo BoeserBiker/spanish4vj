@@ -110,7 +110,7 @@ if (passphrase) {
   const again = await askHidden('Passphrase wiederholen: ').catch((e) => fail(e.message));
   if (again !== passphrase) fail('Die Eingaben stimmen nicht überein.');
 }
-if (!passphrase || passphrase.length < 12) fail('Die Passphrase ist zu kurz (mindestens 12 Zeichen).');
+if (!passphrase || passphrase.length < 2) fail('Die Passphrase ist zu kurz (mindestens 2 Zeichen).');
 
 let pkg;
 try {
