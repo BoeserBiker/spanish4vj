@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- PLATZHALTER-Icon: wird durch finales Design ersetzt -->
-  <rect width="64" height="64" rx="12" fill="#B84222"/>
-  <circle cx="32" cy="32" r="18" fill="none" stroke="#FFFDF9" stroke-width="4"/>
-  <circle cx="32" cy="32" r="6" fill="#FFFDF9"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Spanish 4 VJ">
+  <!-- App-Icon: Terrakotta-Fläche, Cremefarbene Sprechblase mit blauer 4 -->
+  <rect width="512" height="512" fill="#B84222"/>
+  <g>
+    <path d="M120 120 C120 92 140 72 168 72 L344 72 C372 72 392 92 392 120 L392 300 C392 328 372 348 344 348 L220 348 L160 420 L180 348 L160 348 C132 348 112 328 112 300 Z" fill="#FAF5EC"/>
+    <path d="M200 160 L200 310 M200 160 L330 160 L250 290 L330 290" fill="none" stroke="#1B4D7E" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>

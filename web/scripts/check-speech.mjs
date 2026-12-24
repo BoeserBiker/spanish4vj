@@ -55,7 +55,7 @@ const FAKE = (voices, { throwOnSpeak = false } = {}) => `(() => {
   Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
   window.SpeechSynthesisUtterance = function SpeechSynthesisUtterance(text) { this.text = text; };
 })()`;
-const GERMAN = [{ name: 'Anna', lang: 'de-DE', localService: true }, { name: 'Sam', lang: 'en-US', localService: true }];
+const SPANISH = [{ name: 'Lucia', lang: 'es-ES', localService: true }, { name: 'Sam', lang: 'en-US', localService: true }];
 const ENGLISH_ONLY = [{ name: 'Sam', lang: 'en-US', localService: true }];
 const NONE = `(() => {
   Object.defineProperty(window, 'speechSynthesis', { value: undefined, configurable: true });
@@ -207,7 +207,7 @@ try {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 
   // ================= 1. Standard: aus, keine Buttons =================
-  await setEnv(FAKE(GERMAN));
+  await setEnv(FAKE(SPANISH));
   await navigate(`${origin}/?content=demo&seed=1&count=3`);
   await waitScreen('profiles');
   await typeInto('#new-profile-name', 'Anna');
@@ -227,7 +227,7 @@ try {
   await shot('01-einstellungen-an');
   await tap('[data-action="speech-test"]');
   let s1 = await sp();
-  check('„Stimme testen“ ruft speechSynthesis.speak mit deutscher Sprache und deutscher Stimme auf', s1.utterances.length === 1 && s1.utterances[0].lang === 'de-DE' && s1.utterances[0].voice === 'Anna' && /Hallo/.test(s1.utterances[0].text), JSON.stringify(s1.utterances));
+  check('„Stimme testen“ ruft speechSynthesis.speak mit spanischer Sprache und spanischer Stimme auf', s1.utterances.length === 1 && s1.utterances[0].lang === 'es-ES' && s1.utterances[0].voice === 'Lucia' && /Hallo/.test(s1.utterances[0].text), JSON.stringify(s1.utterances));
   check('Test-Button zeigt „spricht gerade“ (aria-pressed)', (await speakButtons())[0]?.pressed === 'true');
   await endSpeech();
   check('Nach Ende der Ausgabe wieder aria-pressed=false', (await speakButtons())[0]?.pressed === 'false');
@@ -341,9 +341,9 @@ try {
   await navigate(`${origin}/?content=demo&seed=1&count=3`);
   await waitScreen('home');
   st = await settingsState();
-  check('Ohne deutsche Stimme: Hinweis im Einstellungsbereich, Testbutton fehlt', /keine deutsche Stimme/.test(st.hint || '') && !st.test, JSON.stringify(st));
+  check('Ohne spanische Stimme: Hinweis im Einstellungsbereich, Testbutton fehlt', st.checked === true && !st.test && /keine spanische Stimme/.test(st.hint || ''), JSON.stringify(st));
   await startExercise('multiple-choice');
-  check('Ohne deutsche Stimme: keine Vorlesen-Buttons (es würde englisch klingen), Übung läuft', (await speakButtons()).length === 0 && (await playMc()) === 3);
+  check('Ohne spanische Stimme: keine Vorlesen-Buttons (es würde englisch klingen), Übung läuft', (await speakButtons()).length === 0 && (await playMc()) === 3);
   await finishExercise();
 
   // ================= 7. Stimmen laden erst nach dem Start (voiceschanged) =================
@@ -351,13 +351,13 @@ try {
   await navigate(`${origin}/?content=demo&seed=1&count=3`);
   await waitScreen('home');
   await startExercise('multiple-choice');
-  check('Stimmenliste noch leer: Button erscheint (Versuch mit lang=de-DE)', (await speakButtons()).length === 1);
+  check('Stimmenliste noch leer: Button erscheint (Versuch mit lang=es-ES)', (await speakButtons()).length === 1);
   await evaluate(`(() => { window.__sp.voices = ${JSON.stringify(ENGLISH_ONLY)}; window.__sp.listeners.voiceschanged?.(); })()`);
-  check('Stimmen kommen nachträglich, keine deutsche darunter: Button wird ausgeblendet', (await speakButtons()).length === 0);
+  check('Stimmen kommen nachträglich, keine spanische darunter: Button wird ausgeblendet', (await speakButtons()).length === 0);
   await closeExercise();
 
   // ================= 8. speak() wirft =================
-  await setEnv(FAKE(GERMAN, { throwOnSpeak: true }));
+  await setEnv(FAKE(SPANISH, { throwOnSpeak: true }));
   await navigate(`${origin}/?content=demo&seed=1&count=3`);
   await waitScreen('home');
   const errBefore = pageErrors.length;
@@ -401,7 +401,7 @@ try {
     await tap('[data-action="speak"]');
     await tap('[data-action="speak"]');
   }
-  check(`Echte Browser-API (${real.synth}/${real.utt}): Buttons ${realBtns.length ? 'vorhanden und bedienbar' : 'ausgeblendet (keine deutsche Stimme)'}, keine Fehler`, pageErrors.length === e10, pageErrors.slice(e10).join(' | '));
+  check(`Echte Browser-API (${real.synth}/${real.utt}): Buttons ${realBtns.length ? 'vorhanden und bedienbar' : 'ausgeblendet (keine spanische Stimme)'}, keine Fehler`, pageErrors.length === e10, pageErrors.slice(e10).join(' | '));
   await closeExercise();
   await evaluate('speechSynthesis.cancel()');
   check('Keine JavaScript-Fehler im Browser (gesamter Lauf)', pageErrors.length === 0, pageErrors.join(' | ').slice(0, 300));

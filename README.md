@@ -126,7 +126,7 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
 │   └── plaintext-guard.yml  Klartext-Guard (wiederverwendbar; auch Branch-Pushes + wöchentlich)
 ├── README.md
 ├── scripts/
-│   ├── make-placeholder-icons.py   erzeugt die Platzhalter-PNGs (nur stdlib)
+│   ├── make-icons.py                 erzeugt die finalen PNG-Icons (Pillow)
 │   ├── plaintext-guard.mjs         Klartext-Guard (Node, ohne Abhängigkeiten)
 │   └── plaintext-guard.rules.json  einzige Regeldatei für Hook und CI
 └── web/                     die PWA (Vite, Vanilla JS, ES-Module)
@@ -136,7 +136,7 @@ keinen eigenen Offline-Audit mehr. Die Offline-Fähigkeit belegt deshalb `check:
     ├── package.json
     ├── public/              wird unverändert ausgeliefert
     │   ├── manifest.webmanifest   Web-App-Manifest (relative URLs → unabhängig vom Unterpfad)
-    │   ├── icons/           favicon.svg, 192/512 any + maskable, apple-touch-icon 180 (PLATZHALTER)
+    │   ├── icons/           favicon.svg, 192/512 any + maskable, apple-touch-icon 180
     │   └── data/            NUR *.s4vj + manifest.json (verschlüsselte Pakete, Konzept §4.1)
     ├── scripts/
     │   ├── check-pwa.mjs    Manifest-/Installierbarkeits-Check per headless Chrome
@@ -484,10 +484,7 @@ der App und ohne Mikrofon.
 - **Feature-Detection / Fallback:** Fehlt `speechSynthesis` oder `SpeechSynthesisUtterance`, gibt es einen „stummen“
   Sprecher (`supported: false`): keine Buttons, der Schalter ist deaktiviert und erklärt es. Jeder Browser-Aufruf ist
   abgefangen (wirft `speak()`, passiert nichts). Die gespeicherte Einstellung bleibt unverändert.
-- **Deutsche Stimme:** Gewählt wird eine `de-*`-Stimme (de-DE bevorzugt, lokale vor Netzwerk-Stimmen, weil die App offline
-  läuft), `utterance.lang = 'de-DE'`. Ist die Stimmenliste geladen und enthält **keine** deutsche Stimme, bleiben die Buttons
-  ausgeblendet und die Einstellungen sagen warum. Ist die Liste noch leer (Chrome lädt sie asynchron), wird es mit
-  `lang` versucht; kommt später eine Liste ohne deutsche Stimme, verschwinden die Buttons wieder (`voiceschanged`).
+- **Spanische Stimme:** Gewählt wird eine `es-*`-Stimme (`es-ES` bevorzugt, dann andere `es-*`, lokal vor Netzwerk-Stimmen, weil die App offline läuft), `utterance.lang = 'es-ES'`. Deutsche Stimmen werden nicht verwendet. Ist die Stimmenliste geladen und enthält **keine** spanische Stimme, bleiben die Buttons ausgeblendet und die Einstellungen sagen warum. Ist die Liste noch leer (Chrome lädt sie asynchron), wird es mit `lang` versucht; kommt später eine Liste ohne spanische Stimme, verschwinden die Buttons wieder (`voiceschanged`).
 - **Code:** `src/speech/speech.js` (Sprecher, ohne DOM, testbar mit Fake), `src/speech/speech-ui.js` (Button),
   `src/ui/settings-view.js` (Schalter), die Übungs-Views bekommen optional `config.speech` (ohne bleibt alles wie vorher;
   die Dev-Demos `/?demo=mc|fc` haben bewusst keine Sprachausgabe).
@@ -696,8 +693,7 @@ Nach dem Build wird geprüft, dass `dist/index.html` und `dist/manifest.webmanif
    automatisch aus dem Repo-Namen ab; nur bei eigener Domain muss etwas eingestellt werden.
 4. **Lesetest-Ergebnisse:** Es liegen keine vor (weder auf dem Board noch in `docs/`). Mögliche
    Auswirkungen auf Schriftgrößen und Typografie sind deshalb noch nicht berücksichtigt.
-5. **Finales App-Icon / Profil-Icons:** Die Icons sind Platzhalter (Terrakotta-Siegel).
-   Offene Design-Frage 3: Monogramm-Siegel oder Reise-Avatare?
+5. **App-Icon / Profil-Icons:** Das App-Icon ist umgesetzt (Terrakotta, cremefarbene Sprechblase mit blauer 4; any- und maskable-192/512 plus 180 px apple-touch-icon). Profil-Icons sind weiterhin Platzhalter.
 6. **Schriften:** Fraunces, Source Sans 3 und IBM Plex Mono sollen selbst gehostet werden
    (woff2). Sie sind noch nicht eingebunden, bis dahin gelten System-Fallbacks.
 7. **D-06:** Soll die Freischaltung auch bei einem reinen App-Update erneut nötig sein? Derzeit
@@ -727,9 +723,7 @@ Nach dem Build wird geprüft, dass `dist/index.html` und `dist/manifest.webmanif
     der Einstiegspunkt. Auch „Profil löschen“ verlangt bisher nur eine Bestätigung, nicht die Passphrase.
 16. **„Gelernt“:** Als gelernt zählt ein Item ab Leitner-Box 3 (`LEARNED_MIN_BOX`). Passt das zur gewünschten
     Anzeige (z. B. erst ab Box 4/5)? Eine Zahl in `learning.js`.
-17. **Sprache beim Vorlesen:** Laut Auftrag liest die App mit **deutscher** Stimme vor. Spanische Wörter/Sätze in
-    Fragen und Karten klingen damit falsch ausgesprochen. Besser wäre ein Sprachfeld je Frage/Karte oder je Textteil
-    (`es-ES`); `speak(text, { lang })` kann das bereits, es fehlt nur die Information im Lektionsschema.
+17. **Sprache beim Vorlesen:** Umgesetzt: Standard `es-ES`, gesucht wird eine `es-*`-Stimme (lokal bevorzugt), `utterance.lang = 'es-ES'`. Deutsche Stimmen werden nicht verwendet. Pro Textteil (`lang` in `speak`) ist möglich; im Lektionsschema fehlt bisher ein Sprachfeld. Für die aktuellen spanischen Lektionen reicht der Standard.
 18. **Einstellungen und Export:** Die Einstellungen (nur `speechEnabled`) liegen im Profil, werden aber vom
     Export/Import des Lernstands (`replaceAll`: Fortschritt + Sitzungen) nicht mitgenommen – nach einer
     Wiederherstellung ist die Sprachausgabe wieder aus. Sollen Einstellungen mit ins Exportformat?

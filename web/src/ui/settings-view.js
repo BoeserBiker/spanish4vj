@@ -12,7 +12,7 @@ export const SPEECH_TEST_TEXT = 'Hallo! So klingt die Sprachausgabe.';
 export function speechHint(speaker) {
   switch (speaker.availability()) {
     case 'unsupported': return 'Dein Browser unterstützt keine Sprachausgabe. Die Übungen funktionieren ganz normal ohne.';
-    case 'no-german-voice': return 'Auf diesem Gerät ist keine deutsche Stimme installiert. Die Vorlesen-Buttons bleiben deshalb ausgeblendet.';
+    case 'no-spanish-voice': return 'Auf diesem Gerät ist keine spanische Stimme installiert. Die Vorlesen-Buttons bleiben deshalb ausgeblendet.';
     default: return 'Zeigt in den Übungen einen Vorlesen-Button für Fragen, Antworten und Karteikarten.';
   }
 }

@@ -1,6 +1,6 @@
 /**
  * Vorlesen-Schaltfläche für die Übungen. Erscheint nur, wenn ein nutzbarer Sprecher übergeben wird
- * (`speaker.supported` und die deutsche Stimme ist nicht nachweislich nicht vorhanden); sonst `null` –
+ * (`speaker.supported` und die spanische Stimme ist nicht nachweislich nicht vorhanden); sonst `null` –
  * die Übung sieht dann genau so aus wie ohne Sprachausgabe.
  *
  * Bedienung/Barrierefreiheit: Umschalter-Button (`aria-pressed` = es wird gerade vorgelesen). Ein zweiter
@@ -38,7 +38,7 @@ export function createSpeakButton(doc, speaker, o) {
   button.append(icon, text);
 
   const sync = () => {
-    // Eine Stimmenliste ohne deutsche Stimme kann erst nach dem Rendern eintreffen → dann ausblenden.
+    // Eine Stimmenliste ohne spanische Stimme kann erst nach dem Rendern eintreffen → dann ausblenden.
     button.hidden = !speaker.canSpeak();
     button.setAttribute('aria-pressed', speaker.isSpeaking() && speaker.currentKey() === o.key ? 'true' : 'false');
   };
