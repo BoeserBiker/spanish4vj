@@ -12,6 +12,7 @@
  * Ob Ergebnisse im RICHTIGEN Profil landen, wird direkt in den IndexedDB-Datenbanken geprüft.
  *
  * Aufruf (in web/):  node scripts/check-app.mjs [--shots <ordner>]   (CHROME_PATH überschreibt den Chrome-Pfad)
+ * Mit S4VJ_BASE=/spanish4vj/ läuft derselbe Ablauf unter dem GitHub-Pages-Unterpfad.
  * Exit-Code 0 = alle Prüfungen bestanden.
  */
 import { spawn } from 'node:child_process';
@@ -36,6 +37,7 @@ function check(name, ok, detail = '') {
 const vite = await createServer({ root, configFile: path.join(root, 'vite.config.js'), server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
 await vite.listen();
 const origin = vite.resolvedUrls.local[0].replace(/\/$/, '');
+const appBase = vite.config.base || '/';
 
 const profileDir = await mkdtemp(path.join(process.env.TMPDIR || tmpdir(), 's4vj-app-'));
 const proc = spawn(chrome, [
@@ -83,6 +85,23 @@ try {
     const r = await send('Page.captureScreenshot', { format: 'png' });
     await writeFile(path.join(shotsDir, `${name}.png`), Buffer.from(r.result.data, 'base64'));
   };
+  /** Avatar-Anschnitt (CSS-Pixel × Device-Pixel-Ratio 3) für den visuellen/Pixel-Test. */
+  const shotAvatar = async (name, selector) => {
+    if (!shotsDir) return;
+    const r = await evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center' });
+      const b = el.getBoundingClientRect();
+      return { x: b.x, y: b.y + window.scrollY, w: b.width, h: b.height };
+    })()`);
+    if (!r) return;
+    await sleep(150);
+    const data = await send('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: true, clip: { x: r.x, y: r.y, width: r.w, height: r.h, scale: 1 } });
+    if (!data.result?.data) throw new Error(`Avatar-Screenshot fehlgeschlagen: ${JSON.stringify(data)}`);
+    await mkdir(shotsDir, { recursive: true });
+    await writeFile(path.join(shotsDir, `${name}.png`), Buffer.from(data.result.data, 'base64'));
+  };
 
   // ---------- Eingabe ----------
   const rectOf = (selector) => evaluate(`(() => {
@@ -128,6 +147,12 @@ try {
       profileId: q('[data-screen]')?.dataset.profileId || null,
       name: q('[data-role="active-name"]')?.textContent || null,
       chipLabel: q('[data-action="switch-profile"]')?.getAttribute('aria-label') || null,
+      chipAvatar: (() => {
+        const el = q('[data-action="switch-profile"] .avatar');
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        return { text: el.textContent, bg: cs.backgroundColor, hidden: el.getAttribute('aria-hidden') };
+      })(),
       heading: q('#h-progress')?.textContent || null,
       stat: Object.fromEntries([...document.querySelectorAll('[data-stat]')].map((e) => [e.dataset.stat, e.querySelector('dd').textContent])),
       empty: !!q('[data-role="empty-progress"]'),
@@ -151,6 +176,12 @@ try {
         active: li.querySelector('[data-action="select-profile"]')?.getAttribute('aria-current') === 'true',
         id: li.querySelector('[data-action="select-profile"]')?.dataset.profileId,
         label: li.querySelector('[data-action="select-profile"]')?.getAttribute('aria-label'),
+        avatar: (() => {
+          const el = li.querySelector('.avatar');
+          if (!el) return null;
+          const cs = getComputedStyle(el);
+          return { text: el.textContent, bg: cs.backgroundColor, color: cs.color, radius: cs.borderRadius, hidden: el.getAttribute('aria-hidden') };
+        })(),
       })),
       canGoBack: !!document.querySelector('[data-action="back"]'),
       alert: document.querySelector('[role="alert"]')?.textContent || null,
@@ -168,7 +199,8 @@ try {
 
   /** Zustand der Datenbanken direkt aus IndexedDB (unabhängig von der UI). */
   const dump = () => evaluate(`(async () => {
-    const { openProgressStore } = await import('/src/storage/progress-store.js');
+    const base = ${JSON.stringify(appBase)};
+    const { openProgressStore } = await import(base + 'src/storage/progress-store.js');
     const store = await openProgressStore();
     const out = {};
     for (const p of await store.listProfiles()) {
@@ -263,6 +295,7 @@ try {
   let hm = await home();
   const annaId = hm.profileId;
   check('Startseite zeigt aktives Profil „Anna“ (Chip, Überschrift „Lernstand von Anna“), Fokus auf Überschrift', hm.name === 'Anna' && hm.heading === 'Lernstand von Anna' && hm.focus?.focus === 'screen' && /Anna/.test(hm.chipLabel), JSON.stringify(hm));
+  check('Avatar (Startseite): Monogramm „A“ auf Terrakotta, dekorativ (aria-hidden)', hm.chipAvatar?.text === 'A' && hm.chipAvatar?.bg === 'rgb(184, 66, 34)' && hm.chipAvatar?.hidden === 'true', JSON.stringify(hm.chipAvatar));
   check('Leerer Lernstand: Quote „–“, geübt 0, gelernt 0, fällig 0, Hinweis „Noch nichts geübt“', hm.empty && hm.stat.accuracy === '–' && hm.stat.practiced === '0' && hm.stat.learned === '0' && hm.stat.due === '0', JSON.stringify(hm.stat));
   check('Übungen mit Demo-Inhalten aktiv: „5 neu“ je Übungstyp', hm.hints['multiple-choice'].text === '5 neu' && hm.hints.flashcards.text === '5 neu' && !hm.hints['multiple-choice'].disabled && !hm.hints.flashcards.disabled, JSON.stringify(hm.hints));
   check('Demo-Banner sichtbar (synthetische Inhalte sind gekennzeichnet), kein Stray-Text', hm.demoBanner && !hm.stray);
@@ -310,6 +343,8 @@ try {
   const annaRow = p.rows[0];
   check('Profilauswahl: Anna aktiv mit eigener Statistik, Zurück möglich, Fokus auf Überschrift „Wer lernt?“', p.title === 'Wer lernt?' && p.rows.length === 1 && annaRow.name === 'Anna' && annaRow.active && /Quote 50 % · 10 geübt · 0 gelernt · 5 fällig/.test(annaRow.stats) && p.canGoBack && p.focus?.focus === 'screen', JSON.stringify(p));
   check('Profil-Button hat sprechenden Namen (Name, Statistik, „Aktuell aktiv“)', /^Profil Anna wählen\. Quote 50 %/.test(annaRow.label) && /Aktuell aktiv/.test(annaRow.label), annaRow.label);
+  check('Avatar (Profilauswahl): Monogramm „A“ auf Terrakotta, dekorativ, runder 40-px-Siegel', annaRow.avatar?.text === 'A' && annaRow.avatar?.bg === 'rgb(184, 66, 34)' && annaRow.avatar?.hidden === 'true' && annaRow.avatar?.radius === '9999px', JSON.stringify(annaRow.avatar));
+  await shotAvatar('05-avatar-anna', '.profile-row:first-child .avatar');
   await shot('05-profilauswahl');
 
   await typeInto('#new-profile-name', 'anna');
@@ -345,6 +380,9 @@ try {
   p = await profilesScreen();
   const rowOf = (name) => p.rows.find((r) => r.name === name);
   check('Profilauswahl zeigt beide Profile mit je eigener Statistik, Ben aktiv, kein Stray-Text', p.rows.length === 2 && !p.stray && /Quote 50 %/.test(rowOf('Anna').stats) && /Quote 100 % · 5 geübt · 0 gelernt · 0 fällig/.test(rowOf('Ben').stats) && rowOf('Ben').active && !rowOf('Anna').active, JSON.stringify(p.rows.map((r) => [r.name, r.stats, r.active])));
+  check('Avatar bei zwei Profilen: Anna „A“/Terrakotta, Ben „B“/Azulejo, beide dekorativ', rowOf('Anna').avatar?.text === 'A' && rowOf('Anna').avatar?.bg === 'rgb(184, 66, 34)' && rowOf('Ben').avatar?.text === 'B' && rowOf('Ben').avatar?.bg === 'rgb(27, 77, 126)' && rowOf('Anna').avatar?.hidden === 'true' && rowOf('Ben').avatar?.hidden === 'true', JSON.stringify([rowOf('Anna').avatar, rowOf('Ben').avatar]));
+  await shotAvatar('07-avatar-anna', '.profile-row:nth-child(1) .avatar');
+  await shotAvatar('07-avatar-ben', '.profile-row:nth-child(2) .avatar');
   await shot('07-profilauswahl-zwei');
   await tap(`[data-profile-id="${annaId}"][data-action="select-profile"]`);
   await waitScreen('home');

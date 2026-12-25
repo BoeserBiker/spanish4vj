@@ -17,7 +17,9 @@ import { NotImplementedError } from '../core/errors.js';
  * @property {string} profileId     UUIDv4 (nicht der Name)
  * @property {string} displayName
  * @property {string} [color]       Design-Token-Name, z. B. 'terracotta' | 'azulejo'
- * @property {string} [monogram]    z. B. 'J' / 'V' (Design-Frage Profil-Icons offen)
+ * @property {string} [monogram]    Optionales Ein-Buchstaben-Monogramm; ohne Feld der erste
+ *                                 Buchstabe von displayName (Entscheidung: Monogramm, kein
+ *                                 Symbol – README „Offene Fragen“ 5)
  * @property {number} createdAt
  * @property {number|null} lastUnlockAt
  * @property {number} sortOrder

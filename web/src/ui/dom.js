@@ -22,8 +22,19 @@ export const PROFILE_COLORS = Object.freeze([
 
 export const colorClass = (color) => (PROFILE_COLORS.some((c) => c.id === color) ? color : 'terracotta');
 
-/** Anfangsbuchstabe als Monogramm. */
-export const monogramOf = (profile) => (profile.monogram || [...String(profile.displayName).trim()][0] || '?').toLocaleUpperCase('de');
+/**
+ * Monogramm: genau ein Zeichen – ein gespeichertes `monogramm` (wird auf ein Zeichen gekürzt) hat Vorrang,
+ * sonst der erste Buchstabe des Anzeigennamens (Unicode-Buchstabe, uppercase, locale 'de').
+ * Ohne Buchstaben bleibt das erste Zeichen; bei leerem Namen '?'. Ein Symbol wird nicht verwendet
+ * (Entscheidung: Monogramm, kein Symbol – siehe README „Offene Fragen“ 5).
+ */
+export const monogramOf = (profile) => {
+  const override = typeof profile?.monogram === 'string' ? profile.monogram.trim().slice(0, 1) : '';
+  if (override) return override.toLocaleUpperCase('de');
+  const name = String(profile?.displayName ?? '').trim();
+  const first = [...name].find((ch) => /\p{L}/u.test(ch)) ?? [...name][0] ?? '?';
+  return first.toLocaleUpperCase('de');
+};
 
 /** Profil-Siegel (Monogramm auf Profilfarbe). Dekorativ: der Name steht immer daneben. */
 export function avatar(doc, profile) {
