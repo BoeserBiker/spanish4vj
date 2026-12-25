@@ -28,7 +28,7 @@ npm run build      # Produktions-Build nach web/dist/
 npm run preview    # Build lokal ausliefern: http://localhost:4173/
 ```
 
-Build für GitHub Pages unter einem Unterpfad (der Repo-Name ist noch offen, siehe unten):
+Build für GitHub Pages unter dem finalen Unterpfad (`spanish4vj` → `/spanish4vj/`, siehe „Offene Fragen“ 3):
 
 ```bash
 S4VJ_BASE=/spanish4vj/ S4VJ_BUILD_ID=$(git rev-parse --short HEAD) npm run build
@@ -368,7 +368,7 @@ Start ─ kein aktives Profil ─► Profilauswahl („Willkommen“ / „Wer le
 | `src/app/content.js` | `loadContent()` → `{state: 'ready'\|'locked'\|'unavailable', lessons, containers, reason}`. Liest nach der Freischaltung jeden Container einzeln über `unlock.readContainer()`; ein fehlender/fehlerhafter Container sperrt die übrigen Lektionen nicht |
 | `src/ui/content-view.js` | Bereich „Lerninhalte“ auf der Startseite: Status, Container-Liste (geladen/fehlt/fehlerhaft), „Inhalte laden“, Passphrase-Formular „Freischalten“ |
 | `src/ui/app-shell.js` | Ablaufsteuerung, Router, bindet die Übungs-Views ein |
-| `src/ui/profile-view.js` | Profilauswahl: wechseln, anlegen (Name, Farbe), löschen (mit Bestätigung); je Profil eine Statistikzeile |
+| `src/ui/profile-view.js` | Profilauswahl: wechseln, anlegen (Name, Farbe), löschen (mit Bestätigung); je Profil eine Statistikzeile; Avatar = Monogramm auf Profilfarbe (dekorativ) |
 | `src/ui/home-view.js` | Startseite: aktives Profil + „wechseln“, Fortschrittsanzeige, Übungsliste („3 fällig · 2 neu“) |
 | `src/dev/` | **Nur Entwicklung** (`import.meta.env.DEV`, nicht im Build): `demo-content.js` (synthetische Lektionen), `dev-demos.js` (`/?demo=mc`, `/?demo=fc`) |
 
@@ -682,18 +682,24 @@ Nach dem Build wird geprüft, dass `dist/index.html` und `dist/manifest.webmanif
 
 ## Offene Fragen (nicht geraten, bitte entscheiden)
 
+Die Punkte 3 (Repo-Name) und 5 (Profil-Icons) sind durch die Nachbesserung V4 entschieden/umgesetzt;
+die übrigen bleiben offen.
+
 1. **Ablageort/Übernahme:** Das Gerüst wurde im Kanban-Workspace erstellt und **nicht** nach
    `~/Projekte/Spanish4VJ` kopiert, weil dort ein Obsidian-Vault liegt und externe Pfade eine
    Freigabe brauchen. Soll es in die Wurzel von `~/Projekte/Spanish4VJ` übernommen werden?
 2. **D-01 Repo-Architektur:** ein öffentliches Repo mit Hooks oder ein privates Quell-Repo plus
    öffentliches Deploy-Repo? Davon hängt ab, ob `docs/` und `design/` überhaupt ins Repo dürfen
    (D-14).
-3. **Repo-Name / Pages-Unterpfad:** bestimmt `S4VJ_BASE` (Vorschlag `/spanish4vj/`). Das Manifest
-   arbeitet mit relativen URLs und braucht keine Anpassung. Der CI-Workflow leitet den Pfad
-   automatisch aus dem Repo-Namen ab; nur bei eigener Domain muss etwas eingestellt werden.
+3. **Repo-Name / Pages-Unterpfad:** erledigt – Repo `spanish4vj` (github.com/BoeserBiker/spanish4vj),
+   Pages-Unterpfad `/spanish4vj/`; `S4VJ_BASE` wird dafür gesetzt (CI: `vars.S4VJ_BASE ||
+   /<repo-name>/`). Das Manifest arbeitet mit relativen URLs und braucht keine Anpassung. Die
+   GitHub-/Pages-URL ist bereits `https://boeserbiker.github.io/spanish4vj/`; ein anderer Name
+   würde auch den Repo- und den Pages-Namen ändern (separat zu entscheiden, nicht Teil dieser
+   Nachbesserung). Nur bei eigener Domain muss `S4VJ_BASE=/` gesetzt werden.
 4. **Lesetest-Ergebnisse:** Es liegen keine vor (weder auf dem Board noch in `docs/`). Mögliche
    Auswirkungen auf Schriftgrößen und Typografie sind deshalb noch nicht berücksichtigt.
-5. **App-Icon / Profil-Icons:** Das App-Icon ist umgesetzt (Terrakotta, cremefarbene Sprechblase mit blauer 4; any- und maskable-192/512 plus 180 px apple-touch-icon). Profil-Icons sind weiterhin Platzhalter.
+5. **App-Icon / Profil-Icons:** Das App-Icon ist umgesetzt (Terrakotta, cremefarbene Sprechblase mit blauer 4; any- und maskable-192/512 plus 180 px apple-touch-icon). Profil-Icons: **Monogramm** entschieden – genau ein Buchstabe des Anzeigennamens (führende Ziffern/Sonderzeichen werden übersprungen; uppercase, locale `de`), optional ein gespeichertes Ein-Zeichen-Monogramm, auf der Profilfarbe; dekorativ (`aria-hidden`), der Name steht immer daneben. Begründung: Profile werden zur Laufzeit mit beliebigen Namen angelegt – ein Symbol wäre nicht zuweisbar und bräuchte Assets; das Monogramm braucht keine Assets, ist über den Namen zugänglich und passt zu den Farbtokens. Umsetzung in `ui/dom.js` (`monogramOf`/`avatar`), Test `tests/avatar.test.js`, E2E-Abdeckung in `check:app` (Startseiten-Chip und Profilliste, zwei Profile). Kein Eingriff in bestehende Profile nötig.
 6. **Schriften:** Fraunces, Source Sans 3 und IBM Plex Mono sollen selbst gehostet werden
    (woff2). Sie sind noch nicht eingebunden, bis dahin gelten System-Fallbacks.
 7. **D-06:** Soll die Freischaltung auch bei einem reinen App-Update erneut nötig sein? Derzeit

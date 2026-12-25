@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite';
 import { serviceWorkerPlugin } from './build/vite-plugin-sw.js';
 
-// Basis-Pfad: lokal '/', für GitHub Pages per Umgebungsvariable setzen,
-// z. B. S4VJ_BASE=/spanish4vj/ npm run build  (Repo-Name noch offen, siehe README).
+// Basis-Pfad: lokal '/', für GitHub Pages per Umgebungsvariable setzen;
+// der Repo-Name ist spanish4vj, also S4VJ_BASE=/spanish4vj/ (final, siehe README „Offene Fragen“ 3).
 const base = process.env.S4VJ_BASE || '/';
 
 export default defineConfig({
